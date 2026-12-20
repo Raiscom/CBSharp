@@ -1,0 +1,64 @@
+<UserControl x:Class="CBSharp.FolderPicker" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ FontFamily="{StaticResource BodyFont}" FontSize="13" Foreground="{StaticResource Ink}"
+ PreviewKeyDown="KeyPressed" TextOptions.TextFormattingMode="Ideal" UseLayoutRounding="True">
+    <Border BorderBrush="#464551" BorderThickness="1" CornerRadius="13" Padding="6" Background="#222228">
+        <StackPanel>
+            <Grid x:Name="FindBox" Margin="4,4,4,6">
+                <TextBox x:Name="Find" Padding="31,5,6,5" TextChanged="FindChanged" AutomationProperties.Name="{DynamicResource Ui.FolderSearch}"/>
+                <TextBlock Margin="9,0,0,0" Text="&#xE721;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource Hint}" IsHitTestVisible="False"/>
+                <TextBlock Margin="32,0,0,0" x:Name="FindHint" Text="{DynamicResource Ui.FolderSearch}" Style="{StaticResource Hint}" IsHitTestVisible="False"/>
+            </Grid>
+            <ListBox x:Name="Options" BorderThickness="0" Background="Transparent" Foreground="{StaticResource Ink}" MaxHeight="252"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" VirtualizingPanel.VirtualizationMode="Recycling">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                        <Setter Property="Cursor" Value="Hand"/>
+                        <EventSetter Event="PreviewMouseLeftButtonUp" Handler="OptionClick"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Tile" CornerRadius="8" Height="36" Padding="10,0" Background="Transparent">
+                                        <ContentPresenter VerticalAlignment="Center"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Tile" Property="Background" Value="#3A334D"/></Trigger>
+                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tile" Property="Background" Value="#363641"/></Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel>
+                            <Grid Width="26" VerticalAlignment="Center">
+                                <TextBlock FontSize="15" VerticalAlignment="Center" FontFamily="Segoe MDL2 Assets" Text="{Binding Icon}" Foreground="{Binding Color}"/>
+                                <Grid Width="17" Height="14" HorizontalAlignment="Left" Visibility="{Binding FolderVisible}">
+                                    <Path Fill="{Binding Color}" Opacity=".63" Data="M0,2 Q0,0 2,0 H6 L8,2 H15 Q17,2 17,4 V11 H0 Z"/>
+                                    <Path Fill="{Binding Color}" Data="M0,5 Q0,4 1,4 H16 Q17,4 17,5 V12 Q17,14 15,14 H2 Q0,14 0,12 Z"/>
+                                </Grid>
+                            </Grid>
+                            <TextBlock DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" Width="18" FontSize="12" TextAlignment="Right" Foreground="{StaticResource Accent}" Text="{Binding Check}" VerticalAlignment="Center"/>
+                            <TextBlock DockPanel.Dock="Right" Margin="8,0,5,0" Text="{Binding Count}" Style="{StaticResource Hint}" FontSize="11.5"/>
+                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock x:Name="NoMatches" Text="{DynamicResource Ui.NoResults}" Margin="12,9" Style="{StaticResource Hint}" Visibility="Collapsed"/>
+            <StackPanel x:Name="CreateRow">
+                <Border Height="1" Background="#383842" Margin="8,5,8,4"/>
+                <Button Style="{StaticResource FlyoutButton}" Foreground="{StaticResource Accent}" Click="AddClick" Height="34">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE710;" Width="26" FontSize="14" VerticalAlignment="Center"/>
+                        <TextBlock Text="{DynamicResource Ui.NewFolder}" FontWeight="Medium"/>
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- WPF starts the process. The tray uses WinForms without a WinForms application bootstrap. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <Nullable>enable</Nullable>
+    <ApplicationIcon>Assets\CBSharp.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>0.5.0</Version>
+    <Product>CB#</Product>
+    <Title>CB# — Быстрый буфер</Title>
+    <Description>Панель быстрого доступа к текстам и командам</Description>
+    <Company>CB#</Company>
+    <DebugType>embedded</DebugType>
+    <SatelliteResourceLanguages>ru;en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\CBSharp.ico" />
+    <Resource Include="Assets\Mark.png" />
+    <Resource Include="Assets\Onest\*.ttf" />
+    <Resource Include="Assets\Onest\OFL.txt" />
+    <InternalsVisibleTo Include="CBSharp.Tests" />
+  </ItemGroup>
+</Project>

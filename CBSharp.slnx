@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/CBSharp/CBSharp.csproj"/>
+  <Project Path="tests/CBSharp.Tests.csproj"/>
+</Solution>

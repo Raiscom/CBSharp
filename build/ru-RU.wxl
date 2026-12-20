@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl" Culture="ru-RU">
+    <String Id="Language" Value="1049"/>
+    <String Id="StartLanguage" Value="--default-ru"/>
+    <String Id="ProductName" Value="CB# — Быстрый буфер"/>
+    <String Id="Description" Value="Установка CB# для текущего пользователя"/>
+    <String Id="Downgrade" Value="Уже установлена более новая версия CB#."/>
+    <String Id="Windows" Value="Требуется 64-разрядная Windows 10 или 11."/>
+    <String Id="Shortcut" Value="Быстрый доступ к командам и текстам"/>
+    <String Id="Header" Value="{\Title}Установка CB#  [ProductVersion]"/>
+    <String Id="Welcome" Value="Программа будет доступна в меню «Пуск» текущего пользователя. Если CB# уже работает, закройте его через значок в трее."/>
+    <String Id="Install" Value="Установить"/>
+    <String Id="Cancel" Value="Отмена"/>
+    <String Id="Progress" Value="{\Title}Подождите, пожалуйста"/>
+    <String Id="Success" Value="{\Title}Установка завершена"/>
+    <String Id="Usage" Value="Запустите CB# из меню «Пуск». Нажмите Ctrl + Alt + V в поле ввода. Наведите указатель на папку и выберите запись. F3 меняет вид меню."/>
+    <String Id="Done" Value="Готово"/>
+    <String Id="FileInUse" Value="Некоторые файлы заняты. Закройте перечисленные программы и нажмите «Повторить». Для выхода из CB# используйте значок в трее."/>
+    <String Id="Retry" Value="Повторить"/>
+    <String Id="Ignore" Value="Пропустить"/>
+    <String Id="InstallError" Value="Ошибка Windows Installer"/>
+    <String Id="Abort" Value="Прервать"/>
+    <String Id="No" Value="Нет"/>
+    <String Id="OK" Value="ОК"/>
+    <String Id="Yes" Value="Да"/>
+    <String Id="Stopped" Value="{\Title}Установка отменена"/>
+    <String Id="TryAgain" Value="Вы можете запустить установщик позже."/>
+    <String Id="Close" Value="Закрыть"/>
+    <String Id="Failed" Value="{\Title}Установку завершить не удалось"/>
+    <String Id="Recovery" Value="Закройте CB# и проверьте доступ к папке установки."/>
+    <String Id="Extracted" Value="{\Title}Файлы подготовлены"/>
+    <String Id="AdminDone" Value="Административная распаковка выполнена."/>
+</WixLocalization>

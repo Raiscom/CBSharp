@@ -1,0 +1,20 @@
+<Window x:Class="CBSharp.ConfirmWindow" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="CB#" WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="{x:Null}"
+ ShowInTaskbar="False" SizeToContent="Height" Width="388" WindowStartupLocation="CenterOwner"
+ TextOptions.TextFormattingMode="Ideal" FontFamily="{StaticResource BodyFont}" Foreground="{StaticResource Ink}">
+    <Border BorderBrush="#514E60" BorderThickness="1" Background="#23232B" CornerRadius="16" Padding="21,18">
+        <StackPanel>
+            <StackPanel Orientation="Horizontal">
+                <Image Width="26" Height="26" Source="/CBSharp;component/Assets/Mark.png" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <TextBlock Text="CB#" VerticalAlignment="Center" FontWeight="SemiBold" Margin="9,0,0,0" FontSize="16"/>
+            </StackPanel>
+            <TextBlock x:Name="Question" Margin="0,14,0,22" TextWrapping="Wrap" FontSize="15" LineHeight="22"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="CancelButton" IsCancel="True" Padding="15,0" Content="{DynamicResource Ui.Cancel}" Margin="0,0,10,0"/>
+                <Button x:Name="ConfirmButton" Style="{StaticResource Solid}" Click="Accept"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

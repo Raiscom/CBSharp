@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl" Culture="en-US">
+    <String Id="Language" Value="1033"/>
+    <String Id="StartLanguage" Value="--default-en"/>
+    <String Id="ProductName" Value="CB# — Quick paste"/>
+    <String Id="Description" Value="Install CB# for the current user"/>
+    <String Id="Downgrade" Value="A newer version of CB# is already installed."/>
+    <String Id="Windows" Value="CB# requires 64-bit Windows 10 or 11."/>
+    <String Id="Shortcut" Value="Quick access to snippets and commands"/>
+    <String Id="Header" Value="{\Title}Install CB#  [ProductVersion]"/>
+    <String Id="Welcome" Value="CB# will be available in your Start menu. If CB# is running, quit it from the notification area first."/>
+    <String Id="Install" Value="Install"/>
+    <String Id="Cancel" Value="Cancel"/>
+    <String Id="Progress" Value="{\Title}Please wait"/>
+    <String Id="Success" Value="{\Title}Installation complete"/>
+    <String Id="Usage" Value="Open CB# from your Start menu. Press Ctrl + Alt + V in a text field. Hover over a folder and select an entry. Use F3 to change the layout."/>
+    <String Id="Done" Value="Done"/>
+    <String Id="FileInUse" Value="Some files are in use. Close the listed applications and click Retry. To quit CB#, right-click its icon in the notification area."/>
+    <String Id="Retry" Value="Retry"/>
+    <String Id="Ignore" Value="Ignore"/>
+    <String Id="InstallError" Value="Windows Installer error"/>
+    <String Id="Abort" Value="Abort"/>
+    <String Id="No" Value="No"/>
+    <String Id="OK" Value="OK"/>
+    <String Id="Yes" Value="Yes"/>
+    <String Id="Stopped" Value="{\Title}Installation canceled"/>
+    <String Id="TryAgain" Value="You can run the installer again later."/>
+    <String Id="Close" Value="Close"/>
+    <String Id="Failed" Value="{\Title}Could not complete installation"/>
+    <String Id="Recovery" Value="Quit CB# and check access to the installation folder."/>
+    <String Id="Extracted" Value="{\Title}Files extracted"/>
+    <String Id="AdminDone" Value="Administrative extraction completed."/>
+</WixLocalization>
