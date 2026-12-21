@@ -1,7 +1,7 @@
 <Window x:Class="CBSharp.TrayPanel" x:ClassModifier="internal"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="CB#" Width="302" Height="334" ShowInTaskbar="False" Topmost="True"
+ Title="CB#" Width="302" Height="372" ShowInTaskbar="False" Topmost="True"
  WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="{x:Null}"
  FontFamily="{StaticResource BodyFont}" FontSize="13" Foreground="{StaticResource Ink}"
  UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal" FocusVisualStyle="{x:Null}"
@@ -42,6 +42,12 @@
                     <TextBlock FontFamily="Segoe MDL2 Assets" Width="29" FontSize="16" VerticalAlignment="Center" Foreground="{StaticResource Accent}" Text="&#xE790;"/>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" x:Name="Chips"/>
                     <TextBlock Text="{DynamicResource Ui.Appearance}"/>
+                </DockPanel>
+            </Button>
+            <Button Style="{StaticResource FlyoutButton}" Click="OpenSafe">
+                <DockPanel>
+                    <TextBlock FontFamily="Segoe MDL2 Assets" Width="29" FontSize="15" VerticalAlignment="Center" Foreground="{StaticResource Accent}" Text="&#xE72E;"/>
+                    <TextBlock Text="{DynamicResource Ui.Vault}"/>
                 </DockPanel>
             </Button>
             <Button Style="{StaticResource FlyoutButton}" Click="OpenSettings">

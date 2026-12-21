@@ -13,7 +13,7 @@
     <String Id="Cancel" Value="Cancel"/>
     <String Id="Progress" Value="{\Title}Please wait"/>
     <String Id="Success" Value="{\Title}Installation complete"/>
-    <String Id="Usage" Value="Open CB# from your Start menu. Press Ctrl + Alt + V in a text field. Hover over a folder and select an entry. Use F3 to change the layout."/>
+    <String Id="Usage" Value="Open CB# from your Start menu. Press Alt + S in a text field to paste. To save text, select it first."/>
     <String Id="Done" Value="Done"/>
     <String Id="FileInUse" Value="Some files are in use. Close the listed applications and click Retry. To quit CB#, right-click its icon in the notification area."/>
     <String Id="Retry" Value="Retry"/>

@@ -280,6 +280,51 @@ internal static class IsolatedWindows
         Check(window.Dial.IsMap && window.Dial.Scheme.Source?.Core == "#AC69CA", "Live map uses custom colors after saving");
         window.Dismiss(false);
         editor.Hide();
+        using var safe = new VaultStore(store.Folder);
+        var dialog = new VaultWindow(safe, 60, false, "example-text");
+        dialog.Show();
+        Pump(80);
+        Check(dialog.LoginView.IsVisible && !dialog.AddView.IsVisible &&
+              dialog.NameField.Text.Length == 0, "Quick save opens the vault login without a visible secret");
+        dialog.Master.Password = "demo value for disposable vault";
+        dialog.Again.Password = dialog.Master.Password;
+        // The helper uses Dispatcher.PushFrame only inside Pump. Dispatch
+        // this async event as WPF would when handling a click in ShowDialog.
+        dialog.Dispatcher.InvokeAsync(() => Click(dialog.LoginButton));
+        for (int i = 0; i < 80 && !safe.Unlocked; i++) Pump(25);
+        Pump(50);
+        Check(safe.Unlocked && dialog.AddView.IsVisible && dialog.Value.Password == "example-text"
+            && dialog.Master.Password.Length == 0 && dialog.Again.Password.Length == 0, "Login clears credentials and keeps only the pending masked selection");
+        dialog.NameField.Text = "Example";
+        Click(dialog.SaveButton);
+        Pump(40);
+        Check(!dialog.IsVisible && dialog.Value.Password.Length == 0 && safe.List().Count == 1, "Quick save closes and clears the entry form");
+        var opened = new VaultWindow(safe, 60, false);
+        opened.Show();
+        Pump(60);
+        Check(opened.Entries.Children.Count == 1 && opened.ListView.IsVisible, "Active session reopens without another prompt");
+        Click(opened.SecurityButton);
+        opened.EraseCheck.IsChecked = true;
+        opened.EraseCount.Text = "8";
+        bool confirmed = false;
+        opened.Dispatcher.InvokeAsync(() =>
+        {
+            var prompt = opened.OwnedWindows.OfType<ConfirmWindow>().Single();
+            confirmed = prompt.IsVisible;
+            prompt.DialogResult = false;
+        }, DispatcherPriority.ApplicationIdle);
+        Click(opened.SaveSecurityButton);
+        Check(confirmed && safe.EraseAfter == 0, "Canceling the separate confirmation leaves deletion disabled");
+        opened.EraseCheck.IsChecked = false;
+        Click(opened.SaveSecurityButton);
+        Click(opened.NewButton);
+        opened.NameField.Text = "New draft";
+        opened.Value.Password = "disposable example";
+        Click(opened.LockButton);
+        Pump(60);
+        Check(!safe.Unlocked && opened.LoginView.IsVisible && opened.Entries.Children.Count == 0 &&
+            opened.NameField.Text.Length == 0 && opened.Value.Password.Length == 0, "Locking removes names and unsaved draft from the window");
+        opened.Close();
         GC.KeepAlive(app);
     }
 

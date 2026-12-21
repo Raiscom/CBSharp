@@ -26,6 +26,8 @@ try {
     Assert-ToolSuccess 'Build'
     dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll
     Assert-ToolSuccess 'Tests'
+    dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll --vault
+    Assert-ToolSuccess 'Pass Safe tests'
 
     # Keep the developer's local checkout path out of embedded debug information.
     $map = "-p:PathMap=$((Get-Location).Path)=/_/CBSharp"

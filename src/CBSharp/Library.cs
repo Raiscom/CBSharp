@@ -9,7 +9,7 @@ namespace CBSharp;
 
 internal sealed record Shortcut(ModifierKeys Modifiers, Key Key)
 {
-    internal static readonly Shortcut Default = new(ModifierKeys.Control | ModifierKeys.Alt, Key.V);
+    internal static readonly Shortcut Default = new(ModifierKeys.Alt, Key.S);
     [JsonIgnore]
     internal bool IsValid =>
         (Modifiers & (ModifierKeys.Alt | ModifierKeys.Control)) != 0 &&
@@ -80,6 +80,9 @@ internal sealed record Library
     internal int FolderColor(int index) => index % (Palette == Palette.Custom ? CustomPalette.Count : 5);
     public DialFont Font { get; init; } = DialFont.Onest;
     public Shortcut Shortcut { get; init; } = Shortcut.Default;
+    public string? RecentFolder { get; init; }
+    public long SecretLifetimeSeconds { get; init; } = 900;
+    public long VaultSessionSeconds { get; init; } = 120;
     public bool ExcludeFromHistory { get; init; } = true;
     public bool DirectInput { get; init; } = true;
     [JsonRequired] public List<Clip> Items { get; init; } = [];
@@ -89,7 +92,9 @@ internal sealed record Library
     internal void Validate()
     {
         if (Version != 1 || !Enum.IsDefined(Layout) || !Enum.IsDefined(Language) || !Enum.IsDefined(Palette)
-            || (Palette == Palette.Custom && Custom == null) || !Enum.IsDefined(Font) || Shortcut?.IsValid != true || Items == null || Items.Count > MaxClips)
+            || (Palette == Palette.Custom && Custom == null) || !Enum.IsDefined(Font) || Shortcut?.IsValid != true
+            || SecretLifetimeSeconds is < 0 or > VaultStore.MaxSeconds || VaultSessionSeconds is < 1 or > VaultStore.MaxSeconds
+            || Items == null || Items.Count > MaxClips)
             throw new InvalidDataException(Ui.T("Неверная версия, настройки или превышен лимит карточек.", "Invalid version, preferences or entry count."));
         Custom?.Validate();
         var ids = new HashSet<Guid>();

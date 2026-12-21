@@ -13,6 +13,7 @@ internal sealed record MenuNode(string Name, int Color, Clip? Entry, IReadOnlyLi
 internal sealed class MenuModel
 {
     internal const int None = -1, Manage = -2, Previous = -3, Next = -4, Back = -5, Layout = -6, Add = -7;
+    internal const int CaptureSelection = -8, Safe = -9;
     internal static int Leaf(int branch, int offset) => (branch + 1) * 10 + offset;
     internal static int BranchOf(int slot) => slot < 10 ? slot : slot / 10 - 1;
     internal static MenuLayout NextLayout(MenuLayout layout) => layout switch

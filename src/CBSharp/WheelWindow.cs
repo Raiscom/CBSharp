@@ -19,6 +19,13 @@ internal sealed class WheelWindow : Window
     internal Action<bool>? Manage { get; set; }
     internal Action<string>? Notify { get; set; }
     internal Func<MenuLayout, bool>? SwitchLayout { get; set; }
+    internal Func<Clip, bool>? SaveSelection { get; set; }
+    internal Action<PasswordTarget?, string?, bool>? SafeRequested { get; set; }
+    private readonly StackPanel surface = new() { Orientation = Orientation.Horizontal, FocusVisualStyle = null };
+    internal QuickSave? Quick { get; private set; }
+    private SelectionReader.Result selection;
+    private bool probing;
+    private bool leading;
     internal Func<PasteTarget, IntPtr, Clip, bool, Library, Task<string?>> Insert { get; init; } = Insertion.Run;
     private readonly Func<Library> load;
     private PasteTarget destination;
@@ -42,7 +49,8 @@ internal sealed class WheelWindow : Window
         Topmost = true;
         ShowInTaskbar = false;
         Width = Height = Wheel.Size;
-        Content = new Viewbox { Child = Dial, Stretch = Stretch.Uniform, FocusVisualStyle = null };
+        surface.Children.Add(Dial);
+        Content = new Viewbox { Child = surface, Stretch = Stretch.Uniform, FocusVisualStyle = null };
         hover.Tick += (_, _) =>
         {
             hover.Stop();
@@ -73,6 +81,7 @@ internal sealed class WheelWindow : Window
         };
         PreviewMouseWheel += (_, e) =>
         {
+            if (Quick?.IsMouseOver == true) return;
             CancelPress();
             CancelHover();
             int slot = Dial.Hit(e.GetPosition(Dial));
@@ -86,6 +95,7 @@ internal sealed class WheelWindow : Window
         PreviewKeyDown += OnKey;
         PreviewTextInput += (_, e) =>
         {
+            if (Quick?.IsKeyboardFocusWithin == true) return;
             if (string.IsNullOrEmpty(e.Text) || char.IsControl(e.Text[0]) || Dial.Query.Length >= 90) return;
             CancelHover();
             locked = false;
@@ -180,6 +190,90 @@ internal sealed class WheelWindow : Window
         else Open(PasteTarget.Capture());
     }
 
+    internal async Task InvokeAsync(Shortcut key)
+    {
+        if (busy || probing) return;
+        if (IsVisible) { Dismiss(); return; }
+        var target = PasteTarget.Capture();
+        if (target.Window == IntPtr.Zero) { Open(); return; }
+        probing = true;
+        try
+        {
+            var result = await SelectionReader.CaptureAsync(target, key);
+            if (target == PasteTarget.Capture() && !IsVisible) Open(target, selected: result);
+        }
+        finally { probing = false; }
+    }
+
+    private async Task ReadExplicitly()
+    {
+        if (!IsActive) return;
+        if (Quick != null) { Quick.Filter.Focus(); return; }
+        var target = destination;
+        var key = load().Shortcut;
+        bool offerCopy = selection.State == SelectionReader.Status.Unsupported && !target.IsTerminal;
+        Dismiss();
+        probing = true;
+        try
+        {
+            if (offerCopy && new ConfirmWindow(this,
+                Ui.T("Это приложение не передаёт выделение напрямую. Ctrl+C заменит содержимое буфера Windows. Текст может попасть в историю. Для паролей откройте Pass Safe и введите их вручную.",
+                    "This app does not expose selected text. Ctrl+C replaces the Windows clipboard and may leave the text in history. Enter passwords directly in Pass Safe."),
+                Ui.T("Копировать", "Copy")).ShowDialog() != true) return;
+            if (!await target.WaitForFocus()) return;
+            var result = await SelectionReader.CaptureAsync(target, key, retry: true, explicitCopy: offerCopy);
+            if (result.State != SelectionReader.Status.Ready)
+            {
+                Notify?.Invoke(result.State switch
+                {
+                    SelectionReader.Status.Password => Ui.T("Содержимое поля пароля не читается.", "Password fields are never read."),
+                    SelectionReader.Status.TooLong => Ui.T("Можно сохранить до 64 000 символов.", "Select up to 64,000 characters."),
+                    _ => Ui.T("Выделите текст и снова вызовите круг.", "Select text and open the wheel again.")
+                });
+                return;
+            }
+            if (PasteTarget.Capture() == target) Open(target, selected: result);
+        }
+        finally { probing = false; }
+    }
+
+    private void RemoveQuick()
+    {
+        if (Quick != null)
+        {
+            Quick.Finished -= FinishQuick;
+            surface.Children.Remove(Quick);
+            Quick = null;
+        }
+        leading = false;
+        selection = default;
+    }
+
+    internal void AttachQuick(SelectionReader.Result selected, bool before)
+    {
+        RemoveQuick();
+        selection = selected;
+        if (selected.State != SelectionReader.Status.Ready || selected.Text == null || SaveSelection == null) return;
+        leading = before;
+        Quick = new QuickSave(load(), selected.Text, SaveSelection) { VerticalAlignment = VerticalAlignment.Center };
+        surface.Children.Insert(leading ? 0 : 1, Quick);
+        Quick.Finished += FinishQuick;
+    }
+
+    private void FinishQuick(QuickSave.Choice choice)
+    {
+        if (choice == QuickSave.Choice.Replace)
+        {
+            RemoveQuick();
+            Locate();
+            Dial.Focus();
+            return;
+        }
+        var selected = selection;
+        Dismiss();
+        if (choice == QuickSave.Choice.Vault) SafeRequested?.Invoke(null, selected.Text, selected.Copied);
+    }
+
     internal void Prepare()
     {
         if (IsVisible || busy) return;
@@ -189,7 +283,7 @@ internal sealed class WheelWindow : Window
         Dial.Arrange(new Rect(size));
     }
 
-    internal void Open(PasteTarget target = default, Action<Clip>? preview = null)
+    internal void Open(PasteTarget target = default, Action<Clip>? preview = null, SelectionReader.Result selected = default)
     {
         if (busy) return;
         if (IsVisible) { Activate(); return; }
@@ -199,6 +293,8 @@ internal sealed class WheelWindow : Window
         lastPointer = null;
         pressed = None;
         anchor = Forms.Cursor.Position;
+        var area = Forms.Screen.FromPoint(anchor).WorkingArea;
+        AttachQuick(selected, anchor.X > area.Left + area.Width / 2);
         Title = Ui.T("CB# — Быстрый буфер", "CB# — Quick paste");
         Dial.Reset(load());
         _ = new WindowInteropHelper(this).EnsureHandle();
@@ -206,7 +302,8 @@ internal sealed class WheelWindow : Window
         Dial.Reveal();
         Show();
         if (!IsActive) Activate();
-        Dial.Focus();
+        if (Quick != null) Quick.Filter.Focus();
+        else Dial.Focus();
         lastPointer = Mouse.GetPosition(Dial);
     }
 
@@ -214,10 +311,12 @@ internal sealed class WheelWindow : Window
     {
         var bounds = Forms.Screen.FromPoint(anchor).WorkingArea;
         double scale = GetDpiForMonitor(MonitorFromPoint(anchor, 2), 0, out var raw, out _) == 0 ? raw / 96d : 1;
-        double ratio = Math.Min(1, Math.Min(bounds.Width / (Dial.Width * scale), bounds.Height / (Dial.Height * scale)));
-        int w = Math.Min(bounds.Width, (int)Math.Round(Dial.Width * scale * ratio));
+        double extra = Quick?.Width ?? 0;
+        double fullWidth = Dial.Width + extra;
+        double ratio = Math.Min(1, Math.Min(bounds.Width / (fullWidth * scale), bounds.Height / (Dial.Height * scale)));
+        int w = Math.Min(bounds.Width, (int)Math.Round(fullWidth * scale * ratio));
         int h = Math.Min(bounds.Height, (int)Math.Round(Dial.Height * scale * ratio));
-        int x = Math.Clamp(anchor.X - w / 2, bounds.Left, bounds.Right - w);
+        int x = Math.Clamp(anchor.X - (int)Math.Round((Dial.Width / 2 + (leading ? extra : 0)) * scale * ratio), bounds.Left, bounds.Right - w);
         int y = Math.Clamp(anchor.Y - h / 2, bounds.Top, bounds.Bottom - h);
         Width = w / scale;
         Height = h / scale;
@@ -237,6 +336,7 @@ internal sealed class WheelWindow : Window
             destination = default;
             bool active = IsActive;
             Hide();
+            RemoveQuick();
             if (restore && active) target.Restore();
         }
         finally { hiding = false; }
@@ -268,6 +368,15 @@ internal sealed class WheelWindow : Window
     {
         CancelHover();
         if (busy || !IsVisible || slot == None) return;
+        if (slot == CaptureSelection) { if (!copyOnly) await ReadExplicitly(); return; }
+        if (slot == Safe)
+        {
+            if (copyOnly || !IsActive) return;
+            var field = selection.Field;
+            Dismiss();
+            SafeRequested?.Invoke(field, null, false);
+            return;
+        }
         if (slot == Layout) { CycleLayout(); return; }
         if (slot == Back) { locked = false; Dial.Collapse(); return; }
         if (slot is Previous or Next)
@@ -308,6 +417,7 @@ internal sealed class WheelWindow : Window
 
     private async void OnKey(object sender, KeyEventArgs e)
     {
+        if (Quick?.IsKeyboardFocusWithin == true && e.Key != Key.F3) return;
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         e.Handled = true;
         CancelPress();

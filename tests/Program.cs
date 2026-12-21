@@ -9,7 +9,7 @@ using System.Windows.Media.Imaging;
 
 namespace CBSharp.Tests;
 
-internal static class Program
+internal static partial class Program
 {
     private static int total;
     private static string output = "";
@@ -26,9 +26,13 @@ internal static class Program
             if (args is ["--measure-wheel"]) return WheelMeasurements.Run();
             if (args is ["--isolated-windows"]) return IsolatedWindows.Run();
             if (args is ["--direct-input"]) return DirectInputChecks.Run();
+            if (args is ["--safe-input"]) return DirectInputChecks.Run(protectedField: true);
+            if (args is ["--protected-pad"]) return DirectInputChecks.Pad(true);
             if (args is ["--alt-s-input"]) return DirectInputChecks.Run(true);
+            if (args is ["--hotkey-input"]) return DirectInputChecks.Run(altS: true, simulate: true);
             if (args is ["--paste-pad"]) return DirectInputChecks.Pad();
             if (args is ["--package", var package]) return PackagedApp.Run(package);
+            if (args is ["--vault"]) return TestVault();
             output = Path.GetFullPath(args.Length > 0 ? args[0] : "artifacts");
             Directory.CreateDirectory(output);
             var store = new LibraryStore(Path.Combine(output, "runs", Guid.NewGuid().ToString("N")));
@@ -86,7 +90,7 @@ internal static class Program
         var merged = starter.Merge(conflict);
         merged.Validate();
         Check(merged.Items.Count == 10 && merged.Items.Last().Id != starter.Items[0].Id, "ID collision preserves both texts");
-        Check(Shortcut.Default.IsValid && Shortcut.Default.ToString() == "Ctrl + Alt + V", "Default shortcut");
+        Check(Shortcut.Default.IsValid && Shortcut.Default.ToString() == "Alt + S", "Default shortcut");
         Check(!new Shortcut(ModifierKeys.Control, Key.V).IsValid && !new Shortcut(ModifierKeys.Control, Key.C).IsValid, "Preserve normal copy and paste");
         Check(!new Shortcut(ModifierKeys.Shift, Key.B).IsValid && !new Shortcut(ModifierKeys.Alt, Key.F12).IsValid, "Invalid shortcuts");
         Check(new Shortcut(ModifierKeys.Control | ModifierKeys.Shift, Key.D8).ToString() == "Ctrl + Shift + 8", "Numeric shortcut");
@@ -159,6 +163,7 @@ internal static class Program
         app.InitializeComponent();
         var library = Library.Starter();
         var window = new MainWindow(library, store);
+        TestQuickAdd(library);
         Check(window.Icon is BitmapFrame { Decoder: IconBitmapDecoder icon } &&
             icon.Frames.All(f => f.PixelWidth == f.PixelHeight) &&
             icon.Frames.Select(f => f.PixelWidth).Order().SequenceEqual(new[] { 16, 20, 24, 32, 40, 48, 64, 96, 128, 256 }),
@@ -170,6 +175,7 @@ internal static class Program
         }
         var circle = new WheelWindow(() => library);
         var dial = circle.Dial;
+        dial.ToolsEnabled = true;
         dial.Reset(library);
         Check(dial.Used == 3 && dial.Model.Folder(0) && dial.Item(0) == null, "Default groups are three folders");
         Render(circle, "Folders");
@@ -188,7 +194,7 @@ internal static class Program
         dial.Select(MenuModel.Leaf(0, 1));
         Render(circle, "Active");
         // Capture the same picker control as the app, with only built-in sample data.
-        var preview = new Wheel();
+        var preview = new Wheel { ToolsEnabled = true };
         preview.Reset(library);
         preview.Expand(1);
         preview.Select(MenuModel.Leaf(1, 0));

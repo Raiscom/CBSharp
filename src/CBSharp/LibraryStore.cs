@@ -68,7 +68,8 @@ internal sealed class LibraryStore(string folder)
     {
         var full = Path.GetFullPath(path);
         if (string.Equals(full, FileName, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(full, Backup, StringComparison.OrdinalIgnoreCase))
+            || string.Equals(full, Backup, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(full, Path.Combine(Folder, "vault.cbv"), StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException(Ui.T("Выберите отдельный файл для экспорта.", "Choose a separate file for the export."));
         Write(full, library, null);
     }

@@ -61,6 +61,7 @@ internal partial class TrayPanel : Window
     private void OpenEditor(object sender, RoutedEventArgs e) { Hide(); editor.Open(); }
     private void AddEntry(object sender, RoutedEventArgs e) { Hide(); editor.OpenNew(); }
     private void OpenSettings(object sender, RoutedEventArgs e) { Hide(); editor.OpenPreferences(); }
+    private void OpenSafe(object sender, RoutedEventArgs e) { Hide(); editor.ShowSafe?.Invoke(); }
     private void OpenAppearance(object sender, RoutedEventArgs e) { Hide(); editor.Open(); editor.ShowAppearance(); }
     private void Quit(object sender, RoutedEventArgs e) { Hide(); editor.RequestExit(); }
 

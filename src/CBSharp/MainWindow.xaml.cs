@@ -39,6 +39,23 @@ public partial class MainWindow : Window
     internal Hotkey? Hotkey { get; set; }
     internal Action? HotkeyChanged { get; set; }
     internal Action? ShowPreview { get; set; }
+    internal Action? ShowSafe { get; set; }
+    internal Action<long>? SessionChanged { get; set; }
+    private void OpenSafeClick(object sender, RoutedEventArgs e) => ShowSafe?.Invoke();
+    internal bool SaveSelection(Clip item)
+    {
+        if (!Commit(library.Upsert(item) with { RecentFolder = item.Group })) return false;
+        Refresh(editing?.Id, keepDraft: true);
+        return true;
+    }
+
+    internal void ShowOwnedDialog(Window dialog)
+    {
+        if (dialogs != 0) return;
+        dialogs++;
+        try { dialog.ShowDialog(); }
+        finally { dialogs--; }
+    }
 
     internal MainWindow(Library data, LibraryStore store)
     {
@@ -46,6 +63,7 @@ public partial class MainWindow : Window
         library = data;
         Ui.Apply(data.Language);
         InitializeComponent();
+        Session.Forever.Visibility = Visibility.Collapsed;
         InitAppearance();
         Deactivated += (_, _) => CloseFolders();
         LocationChanged += (_, _) => CloseFolders();
@@ -205,13 +223,11 @@ public partial class MainWindow : Window
         Lower.IsEnabled = canMove && i + 1 < rows.Count && rows[i + 1].Item.Pinned == rows[i].Item.Pinned;
     }
 
-    private bool TemporaryKey => Hotkey?.Active != null && Hotkey.Active != library.Shortcut;
     internal void RefreshShortcut()
     {
         ShortcutBadge.Text = (Hotkey?.Active ?? library.Shortcut).ToString();
         if (preferences && proposed == library.Shortcut)
-            KeyHint.Text = TemporaryKey ? Ui.T($"Временно работает {Hotkey!.Active}. Основное сочетание занято.", $"Using {Hotkey!.Active} temporarily. The selected shortcut is busy.")
-                : Ui.T("В поле нажмите сочетание с Ctrl или Alt. Можно добавить Shift.", "Press a shortcut using Ctrl or Alt. You can also use Shift.");
+            KeyHint.Text = Ui.T("В поле нажмите сочетание с Ctrl или Alt. Можно добавить Shift.", "Press a shortcut using Ctrl or Alt. You can also use Shift.");
     }
 
     private void LoadItem(Clip? item)
@@ -409,6 +425,8 @@ public partial class MainWindow : Window
         Entries.SelectedIndex = -1;
         UpdateArrows();
         proposed = library.Shortcut;
+        Retention.Set(library.SecretLifetimeSeconds);
+        Session.Set(library.VaultSessionSeconds);
         KeyField.Text = proposed.ToString();
         DirectField.IsChecked = library.DirectInput;
         ExcludeField.IsChecked = library.ExcludeFromHistory;
@@ -438,19 +456,17 @@ public partial class MainWindow : Window
 
     private void ApplySettings()
     {
-        var candidate = library with { Shortcut = proposed, ExcludeFromHistory = ExcludeField.IsChecked == true,
+        if (!Retention.TryRead(out long seconds)) { Report((string)FindResource("Ui.InvalidTime")); return; }
+        if (!Session.TryRead(out long session) || session == 0) { Report(Ui.T("Укажите длительность сеанса от 1 секунды.", "Enter a session duration of at least one second.")); return; }
+        var candidate = library with { Shortcut = proposed, SecretLifetimeSeconds = seconds, VaultSessionSeconds = session, ExcludeFromHistory = ExcludeField.IsChecked == true,
             DirectInput = DirectField.IsChecked == true };
-        if (TemporaryKey && proposed == library.Shortcut)
-        {
-            if (Commit(candidate)) Back();
-            return;
-        }
         bool tried = false;
         if (Hotkey?.TryChange(proposed, () => { tried = true; return Commit(candidate); }) != true)
         {
             if (!tried) Report(Ui.T("Это сочетание недоступно. Выберите другую горячую клавишу.", "That shortcut is unavailable. Choose a different one."));
             return;
         }
+        SessionChanged?.Invoke(session);
         HotkeyChanged?.Invoke();
         Back();
     }

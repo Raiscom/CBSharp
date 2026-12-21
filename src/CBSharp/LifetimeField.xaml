@@ -1,0 +1,16 @@
+<UserControl x:Class="CBSharp.LifetimeField" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel>
+        <TextBox x:Name="Amount" Width="83" MaxLength="11" TextAlignment="Center" Height="33" Margin="0,0,9,0"
+                 AutomationProperties.Name="{DynamicResource Ui.Retention}"/>
+        <Border Background="#141419" CornerRadius="9" Padding="3" HorizontalAlignment="Left">
+            <StackPanel Orientation="Horizontal">
+                <Button x:Name="Seconds" Style="{StaticResource Mode}" Content="{DynamicResource Ui.Seconds}" Padding="8,0" Click="UnitClick"/>
+                <Button x:Name="Minutes" Style="{StaticResource Mode}" Content="{DynamicResource Ui.Minutes}" Padding="8,0" Click="UnitClick"/>
+                <Button x:Name="Hours" Style="{StaticResource Mode}" Content="{DynamicResource Ui.Hours}" Padding="8,0" Click="UnitClick"/>
+                <Button x:Name="Days" Style="{StaticResource Mode}" Content="{DynamicResource Ui.Days}" Padding="8,0" Click="UnitClick"/>
+                <Button x:Name="Forever" Style="{StaticResource Mode}" Content="{DynamicResource Ui.Forever}" Padding="9,0" Click="UnitClick"/>
+            </StackPanel>
+        </Border>
+    </DockPanel>
+</UserControl>

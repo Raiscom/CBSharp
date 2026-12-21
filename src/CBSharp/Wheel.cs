@@ -14,6 +14,7 @@ internal sealed partial class Wheel : FrameworkElement
     internal const int MapWidth = 666, MapHeight = 430;
     private ColorSet palette = ColorSet.Get(Palette.Iris);
     internal ColorSet Scheme => palette;
+    internal bool ToolsEnabled { get; set; }
     private Lettering lettering = Lettering.All[0];
     private Brush White => palette.Text;
     private Brush Muted => palette.Subtle;
@@ -130,6 +131,8 @@ internal sealed partial class Wheel : FrameworkElement
         if (r <= Inner)
         {
             if (Model.CurrentPages > 1 && dy > 9 && Math.Abs(dx) > 17) return dx < 0 ? Previous : Next;
+            if (ToolsEnabled && !Model.Inside && Query.Length == 0 && dy <= 10 && Math.Abs(dx) > 15)
+                return dx < 0 ? CaptureSelection : Safe;
             return Model.Inside ? Back : Manage;
         }
         if (r <= Outer + 3.5)
@@ -300,8 +303,15 @@ internal sealed partial class Wheel : FrameworkElement
         else
         {
             int offset = Model.CurrentPages > 1 ? -11 : 0;
+            if (ToolsEnabled && !Model.Inside)
+            {
+                Glyph(dc, Center - 30, Center - 10 + offset, "plus", Hot == CaptureSelection ? palette.HighlightText : palette.CoreText, .86);
+                Glyph(dc, Center + 30, Center - 10 + offset, "lock", Hot == Safe ? palette.HighlightText : palette.CoreText, .87);
+            }
             Glyph(dc, Center, Center - 10 + offset, Model.Inside ? "back" : "edit", highlight ? palette.HighlightText : palette.CoreText, .94);
-            Label(dc, Model.Inside ? T("Назад", "Back") : T("Редактор", "Editor"), Center, Center + 12 + offset, 12, highlight ? palette.HighlightText : palette.CoreSubtle, 82, true);
+            var title = Hot == Safe ? "Pass Safe" : Hot == CaptureSelection ? T("Сохранить", "Save") :
+                Model.Inside ? T("Назад", "Back") : T("Редактор", "Editor");
+            Label(dc, title, Center, Center + 12 + offset, 12, highlight || Hot is Safe or CaptureSelection ? palette.HighlightText : palette.CoreSubtle, 87, true);
             if (Model.CurrentPages > 1)
                 Label(dc, $"{Model.CurrentPage + 1} / {Model.CurrentPages}", Center, Center + 24, 11.5, palette.CoreSubtle, 50);
         }
@@ -338,6 +348,7 @@ internal sealed partial class Wheel : FrameworkElement
             "left" => "M3,-6 L-3,0 3,6", "right" => "M-3,-6 L3,0 -3,6",
             "pin" => "M-4,-8 L5,-8 M-3,-8 V-2 L-6,2 H6 L3,-2 V-8 M0,2 V8",
             "plus" => "M-7,0 H7 M0,-7 V7",
+            "lock" => "M-7,-1 H7 V8 H-7 Z M-4,-1 V-5 A4,4 0 0 1 4,-5 V-1 M0,3 V5",
             "map" => "M-8,0 H-2 Q0,0 0,-3 Q0,-6 3,-6 H8 M-2,0 Q0,0 0,3 Q0,6 3,6 H8",
             _ => "M-8,8 L-7,3 4,-8 Q5,-9 6,-8 L8,-6 Q9,-5 8,-4 L-3,7 Z M2,-6 L6,-2 M1,8 H9"
         };

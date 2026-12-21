@@ -1,7 +1,9 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
+using System.Windows.Input;
 
 namespace CBSharp;
 
@@ -33,6 +35,20 @@ internal readonly record struct PasteTarget(IntPtr Window, IntPtr Focus, uint Pr
 
     internal bool IsTerminal => ClassName(Window) is "ConsoleWindowClass" or "CASCADIA_HOSTING_WINDOW_CLASS"
         or "PuTTY" or "mintty" or "VirtualConsoleClass" or "ConEmu" or "WezTermGui";
+
+    internal bool IsPasswordEdit
+    {
+        get
+        {
+            string name = ClassName(Focus);
+            return (name.Equals("Edit", StringComparison.OrdinalIgnoreCase) || name.StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase)) && (GetWindowLong(Focus, -16) & 0x20) != 0;
+        }
+    }
+
+    internal InputResult CopySelection() => Send([Key(0x11), Key(0x43), Key(0x43, true), Key(0x11, true)]);
+
+    internal static bool IsDown(Shortcut shortcut) => Down(KeyInterop.VirtualKeyFromKey(shortcut.Key));
 
     internal async Task<bool> WaitForFocus()
     {
@@ -95,6 +111,23 @@ internal readonly record struct PasteTarget(IntPtr Window, IntPtr Focus, uint Pr
             keys[i * 2 + 1] = Unicode(text[i], true);
         }
         return Send(keys);
+    }
+
+    internal InputResult TypeSecret(ReadOnlySpan<byte> plain)
+    {
+        var text = MemoryMarshal.Cast<byte, char>(plain);
+        if (!VaultStore.SafeLine(text)) return InputResult.Blocked;
+        var keys = GC.AllocateArray<Input>(text.Length * 2, pinned: true);
+        try
+        {
+            for (int i = 0; i < text.Length; ++i)
+            {
+                keys[2 * i] = Unicode(text[i], false);
+                keys[2 * i + 1] = Unicode(text[i], true);
+            }
+            return Send(keys);
+        }
+        finally { CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(keys.AsSpan())); }
     }
 
     internal InputResult Paste(WindowsClipboard.Stamp stamp)

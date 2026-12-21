@@ -6,8 +6,8 @@ using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Input;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
 namespace CBSharp;
@@ -22,10 +22,12 @@ public partial class App : Application
     private RegisteredWaitHandle? listener;
     private MainWindow? panel;
     private WheelWindow? wheel;
+    private VaultStore? vault;
+    private VaultWindow? safe;
+    private readonly DispatcherTimer vaultTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer handover = new() { Interval = TimeSpan.FromSeconds(2) };
-    private Shortcut? temporary;
 
-    // The fallback is session-only and limited to a concurrent CB# copy.
+    // Retry only the user's chosen shortcut while an older CB# is running.
     private static bool AnotherCopy()
     {
         using var self = Process.GetCurrentProcess();
@@ -69,28 +71,35 @@ public partial class App : Application
             return;
         }
 
+        vault = new VaultStore(folder);
+        vault.SetSession(library.VaultSessionSeconds);
+        vaultTimer.Tick += VaultTick;
+        vaultTimer.Start();
+        SystemEvents.SessionSwitch += SessionSwitch;
+        SystemEvents.PowerModeChanged += PowerChanged;
         panel = new MainWindow(library, store);
+        panel.ShowSafe = () => OpenSafe(null, null, false);
+        panel.SessionChanged = vault.SetSession;
         MainWindow = panel;
         wheel = new WheelWindow(() => panel.Data)
         {
             Manage = add => { if (add) panel.OpenNew(); else panel.Open(); },
-            SwitchLayout = panel.ChangeLayout
+            SwitchLayout = panel.ChangeLayout,
+            SaveSelection = panel.SaveSelection,
+            SafeRequested = OpenSafe
         };
+        wheel.Dial.ToolsEnabled = true;
         panel.ShowPreview = () => wheel.Open(preview: panel.PreviewEntry);
         var handle = new WindowInteropHelper(wheel).EnsureHandle();
         Dispatcher.InvokeAsync(wheel.Prepare, DispatcherPriority.ApplicationIdle);
-        hotkey = new Hotkey(handle, () => { if (panel.CanSummon) wheel.Toggle(); });
-        if (!hotkey.TryChange(library.Shortcut, () => true) && library.Shortcut == Shortcut.Default && AnotherCopy())
+        hotkey = new Hotkey(handle, async () =>
         {
-            foreach (Key keyCode in new[] { Key.B, Key.Space })
-            {
-                var alternate = Shortcut.Default with { Key = keyCode };
-                if (!hotkey.TryChange(alternate, () => true)) continue;
-                temporary = alternate;
-                handover.Tick += HandoverTick;
-                handover.Start();
-                break;
-            }
+            if (panel.CanSummon) await wheel.InvokeAsync(hotkey?.Active ?? panel.Data.Shortcut);
+        });
+        if (!hotkey.TryChange(library.Shortcut, () => true) && AnotherCopy())
+        {
+            handover.Tick += HandoverTick;
+            handover.Start();
         }
 
         using var iconStream = GetResourceStream(new Uri("/CBSharp;component/Assets/CBSharp.ico", UriKind.Relative)).Stream;
@@ -124,17 +133,60 @@ public partial class App : Application
         }
         else
         {
-            wheel.Notify(handover.IsEnabled
-                ? Ui.T($"CB# {Version} готов. В поле ввода нажмите {hotkey.Active}. Когда освободится Ctrl + Alt + V, круг снова откроется по нему.",
-                    $"Use {hotkey.Active} in a text field until Ctrl + Alt + V is available again.")
-                : Ui.T($"В поле ввода нажмите {hotkey.Active}. Наведите на папку и щёлкните по записи для вставки.",
-                    $"Press {hotkey.Active} in a text field. Hover over a folder and click an entry to insert it."));
+            wheel.Notify(Ui.T($"Нажмите {hotkey.Active} для вставки. Чтобы сохранить текст, сначала выделите его.",
+                $"Press {hotkey.Active} to insert. Select text first to save it."));
         }
+    }
+
+    private void VaultTick(object? sender, EventArgs e)
+    {
+        try { vault?.Tick(); }
+        catch (Exception ex) when (VaultStore.IsError(ex))
+        {
+            wheel?.Notify?.Invoke(Ui.T("Не удалось обновить сейф. Доступ заблокирован.", "Vault update failed. Access locked."));
+        }
+    }
+
+    private void SessionSwitch(object sender, SessionSwitchEventArgs e)
+    {
+        if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.ConsoleDisconnect
+            or SessionSwitchReason.RemoteDisconnect or SessionSwitchReason.SessionLogoff) SecureDesktop();
+    }
+
+    private void PowerChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Suspend) SecureDesktop();
+    }
+
+    private void SecureDesktop() => Dispatcher.InvokeAsync(() =>
+    {
+        vault?.Lock();
+        safe?.Close();
+        wheel?.Dismiss(false);
+    }, DispatcherPriority.Send);
+
+    private async void OpenSafe(PasswordTarget? field, string? selectedText, bool copied)
+    {
+        if (safe != null || panel == null || vault == null) return;
+        try
+        {
+            vault.Tick();
+            safe = new VaultWindow(vault, panel.Data.SecretLifetimeSeconds, field != null, selectedText, copied);
+            panel.ShowOwnedDialog(safe);
+            if (safe.Selected is Guid id && field != null && !await field.InsertAsync(vault, id))
+                wheel?.Notify?.Invoke(Ui.T("Пароль не введён. Проверьте исходное поле и фокус.", "Not filled. Check the original password field and focus."));
+        }
+        catch (Exception ex) when (VaultStore.IsError(ex))
+        {
+            vault.Lock();
+            wheel?.Notify?.Invoke(Ui.T("Сейф заблокирован. Проверьте срок записи и доступ к файлу.", "Vault locked. Check expiry and file access."));
+        }
+        finally { safe = null; }
     }
 
     private void HandoverTick(object? sender, EventArgs e)
     {
-        if (panel == null || hotkey == null || hotkey.Active != temporary || panel.Data.Shortcut != Shortcut.Default)
+        if (panel == null || hotkey == null || hotkey.Active != null)
         {
             handover.Stop();
             return;
@@ -143,9 +195,7 @@ public partial class App : Application
         if (!ok && AnotherCopy()) return;
         handover.Stop();
         RefreshTray();
-        wheel?.Notify?.Invoke(ok ? Ui.T("Круг CB# снова открывается по Ctrl + Alt + V.", "The wheel is back on Ctrl + Alt + V.")
-            : Ui.T($"Ctrl + Alt + V занято другой программой. Работает {hotkey.Active}. Выберите сочетание в настройках.",
-                $"Ctrl + Alt + V is busy. Use {hotkey.Active} or change the shortcut in Settings."));
+        if (ok) panel.Report(Ui.T($"Круг открывается по {hotkey.Active}.", $"Use {hotkey.Active} to open the wheel."));
     }
 
     private void RefreshTray()
@@ -158,6 +208,10 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        vaultTimer.Stop();
+        SystemEvents.SessionSwitch -= SessionSwitch;
+        SystemEvents.PowerModeChanged -= PowerChanged;
+        vault?.Dispose();
         handover.Stop();
         listener?.Unregister(null);
         wake?.Dispose();

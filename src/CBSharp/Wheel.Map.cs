@@ -14,6 +14,8 @@ internal sealed partial class Wheel
 
     private int HitMap(Point p)
     {
+        if (ToolsEnabled && p.Y is >= 21 and <= 56 && p.X is >= 308 and < 499)
+            return p.X < 410 ? CaptureSelection : Safe;
         if (SwitchRect.Contains(p)) return Layout;
         if ((p - MapHub).Length <= 42) return Manage;
         if (Model.CurrentPages > 1 && p.Y > 372 && p.Y < 410)
@@ -64,7 +66,16 @@ internal sealed partial class Wheel
     private void DrawMap(DrawingContext dc)
     {
         dc.DrawDrawing(mapBackground ??= Record(DrawMapBackground));
-        Label(dc, Query.Length == 0 ? T("Карта", "Map") : T("Поиск   /   ", "Search   /   ") + Query, 63, 38, 15, palette.CoreText, 425, true, left: true);
+        Label(dc, Query.Length == 0 ? T("Карта", "Map") : T("Поиск   /   ", "Search   /   ") + Query, 63, 38, 15, palette.CoreText, ToolsEnabled ? 236 : 425, true, left: true);
+        if (ToolsEnabled)
+        {
+            var first = Hot == CaptureSelection ? palette.MapMarks[0] : palette.CoreSubtle;
+            var second = Hot == Safe ? palette.MapMarks[0] : palette.CoreSubtle;
+            Glyph(dc, 318, 39, "plus", first, .8);
+            Label(dc, T("Сохранить", "Save"), 366, 38, 12, first, 80);
+            Glyph(dc, 422, 38, "lock", second, .8);
+            Label(dc, "Pass Safe", 466, 38, 12, second, 70);
+        }
         if (Hot == Layout) dc.DrawRoundedRectangle(Light, null, SwitchRect, 7, 7);
         Label(dc, T("Сменить вид", "Switch view"), 562, 38, 12.5, Hot == Layout ? (palette.Source == null ? White : palette.HighlightText) : palette.CoreSubtle, 90);
         Label(dc, "F3", 620, 38, 12, palette.CoreSubtle, 22, mono: true);

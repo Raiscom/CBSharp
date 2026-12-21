@@ -14,8 +14,8 @@
 ```powershell
 dotnet run --project .\tests\CBSharp.Tests.csproj -c Release
 dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll --isolated-windows
-dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll --package .\dist\CBSharp-0.5.0-portable-win-x64\CBSharp.exe
-.\artifacts\tools\wix.exe msi validate .\dist\CBSharp-0.5.0-setup-win-x64.msi
+dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll --package .\dist\CBSharp-0.6.0-portable-win-x64\CBSharp.exe
+.\artifacts\tools\wix.exe msi validate .\dist\CBSharp-0.6.0-setup-win-x64.msi
 ```
 
 - Первый набор проверяет модель, сохранение, импорт, восстановление из копии и интерфейс WPF. Тестовые библиотеки и изображения создаются в `artifacts`.
@@ -26,6 +26,19 @@ dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll --package .\dist\CB
 Для отдельной проверки прямого ввода запустите `dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll --direct-input`. На экране появится временное поле второго тестового процесса. Тест моделирует выбор записи в круге и проверяет фактическую замену выделения фразой «Добрый день!» и неизменность номера буфера Windows. Если тестовое окно не получило фокус, проверка прервётся без ввода.
 
 Вариант `--alt-s-input` ожидает нажатия Alt+S в том же тестовом поле. Сочетание должно быть свободно. Тест проверяет фокус клавиатуры и прозрачность всех четырёх краёв окна с учётом слоя фокуса WPF.
+
+Вариант `--hotkey-input` тоже регистрирует Alt+S, затем посылает тестовое сообщение `WM_HOTKEY` только собственному окну. Физически нажимать клавиши не нужно.
+
+### Проверки Pass Safe
+
+```powershell
+dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll --vault
+dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll --safe-input
+```
+
+Первая команда выполняется и при сборке пакетов. Она создаёт отдельные сейфы с вымышленными данными в `artifacts\runs`. Тесты проверяют вход, выход, сроки, паузы после ошибок, восстановление счётчика при запуске, удаление при явно заданном пороге и отделение сейфа от экспорта обычной библиотеки. Время меняется только внутри тестов. Режим `--isolated-windows` проверяет окно входа, сохранение выделения, отмену настройки удаления и очистку полей при блокировке.
+
+Вторая команда открывает временное поле пароля в отдельном тестовом процессе. Проверяются точность ввода вымышленного значения и неизменность номера буфера Windows. Для работы нужен интерактивный рабочий стол. Это функциональные проверки, они не дают оценки криптостойкости.
 
 Режим `--measure-wheel` измеряет время подготовки графики и объём выделенной памяти в потоке интерфейса после прогрева. Замер не включает вывод на экран. Меню переиспользует графику текущей страницы до смены данных, поиска, масштаба или страницы.
 
