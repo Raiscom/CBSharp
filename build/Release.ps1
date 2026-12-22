@@ -35,7 +35,9 @@ try {
     Assert-ToolSuccess 'Portable publish'
     $assets = Get-Content -Raw -LiteralPath 'src\CBSharp\obj\project.assets.json' | ConvertFrom-Json -AsHashtable
     $packs = $assets.project.frameworks.Values | ForEach-Object { $_.downloadDependencies }
-    $licenses = foreach ($name in 'Microsoft.NETCore.App.Runtime.win-x64','Microsoft.WindowsDesktop.App.Runtime.win-x64') {
+    # Keep the existing three-file layout expected by the portable updater.
+    $licenses = @('Clipboard#', (Get-Content -LiteralPath 'LICENSE' -Raw -Encoding utf8), '')
+    $licenses += foreach ($name in 'Microsoft.NETCore.App.Runtime.win-x64','Microsoft.WindowsDesktop.App.Runtime.win-x64') {
         $item = $packs | Where-Object name -eq $name | Select-Object -First 1
         $runtimeVersion = $item.version.TrimStart('[').Split(',')[0]
         $runtime = $assets.packageFolders.Keys | ForEach-Object { Join-Path $_ "$name\$runtimeVersion" } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
