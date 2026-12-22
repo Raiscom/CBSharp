@@ -11,17 +11,19 @@ namespace CBSharp;
 
 internal partial class QuickSave : UserControl
 {
-    internal enum Choice { Cancel, Saved, Replace, Vault }
+    internal enum Choice { Cancel, Saved, Vault, Update }
     internal event Action<Choice>? Finished;
     private readonly Library library;
-    private readonly Func<Clip, bool> save;
+    private readonly Func<Clip, string?> save;
     private readonly string body;
     private readonly string[] groups;
     private readonly Dictionary<string, int> counts;
+    private const int Batch = 40;
     private readonly List<Button> rows = [];
+    private Queue<string> waiting = new(); // Folders without a row yet.
     private int index;
 
-    internal QuickSave(Library library, string text, Func<Clip, bool> save)
+    internal QuickSave(Library library, string text, Func<Clip, string?> save)
     {
         this.library = library;
         this.save = save;
@@ -33,6 +35,7 @@ internal partial class QuickSave : UserControl
         // a visible editable field, accessibility label or undo history.
         TitleField.TextChanged += (_, _) => TitleHint.Visibility =
             TitleField.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateButton.Visibility = library.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Fill();
     }
 
@@ -52,9 +55,21 @@ internal partial class QuickSave : UserControl
             .OrderByDescending(g => Library.Comparer.Equals(g, query)).ThenByDescending(g => g.StartsWith(query, StringComparison.OrdinalIgnoreCase));
         bool create = query.Length > 0 && !counts.ContainsKey(query);
         if (create) AddFolder(query, true);
-        foreach (var group in visible) AddFolder(group, false);
+        waiting = new(visible);
+        More();
         if (rows.Count == 0) AddFolder(library.DefaultGroup, true);
         MoveTo(0);
+    }
+
+    // Thousands of rows would freeze the window, so they are added while scrolling.
+    private void More()
+    {
+        for (int i = 0; i < Batch && waiting.TryDequeue(out var name); i++) AddFolder(name, false);
+    }
+
+    private void Scrolled(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.VerticalChange > 0 && e.VerticalOffset + 2 * e.ViewportHeight >= e.ExtentHeight) More();
     }
 
     private void AddFolder(string name, bool create)
@@ -82,8 +97,10 @@ internal partial class QuickSave : UserControl
 
     private void MoveTo(int next)
     {
+        if (next >= rows.Count) More();
+        int previous = index;
         index = Math.Clamp(next, 0, rows.Count - 1);
-        for (int i = 0; i < rows.Count; i++)
+        foreach (int i in new[] { previous, index }.Distinct().Where(i => i < rows.Count))
         {
             rows[i].Background = i == index ? (Brush)FindResource("Line") : Brushes.Transparent;
             var hint = (TextBlock)((DockPanel)rows[i].Content).Children[1];
@@ -105,7 +122,7 @@ internal partial class QuickSave : UserControl
             Warn(Ui.T("Этот текст уже есть в папке. Выбери другую.", "Already in this folder. Choose another one."));
             return;
         }
-        if (!save(item)) { Warn(Ui.T("Запись не сохранена. Проверь название и доступ к папке Data.", "Could not save. Check the name and Data folder.")); return; }
+        if (save(item) is string error) { Warn(error); return; }
         Finish(Choice.Saved);
     }
 
@@ -113,7 +130,7 @@ internal partial class QuickSave : UserControl
     private void Finish(Choice choice) => Finished?.Invoke(choice);
     private void Cancel(object sender, RoutedEventArgs e) => Finish(Choice.Cancel);
     private void ToVault(object sender, RoutedEventArgs e) => Finish(Choice.Vault);
-    private void Replace(object sender, RoutedEventArgs e) => Finish(Choice.Replace);
+    private void Update(object sender, RoutedEventArgs e) => Finish(Choice.Update);
     private void KeyPressed(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape) { Finish(Choice.Cancel); e.Handled = true; }

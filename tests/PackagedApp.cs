@@ -27,7 +27,7 @@ internal static class PackagedApp
         if (desktop == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
         try
         {
-            using var app = Start(id, file, dir);
+            using var app = Start(id, file, dir, Autostart.Argument);
             try
             {
                 IntPtr panel = IntPtr.Zero;
@@ -59,24 +59,35 @@ internal static class PackagedApp
                 WaitFor(() => IsWindowVisible(panel), "Packaged hotkey handler reopens panel");
                 Send(app, panel, 0x0010);
                 WaitFor(() => !IsWindowVisible(panel), "Hidden again");
+                bool EditorVisible()
+                {
+                    bool visible = false;
+                    EnumDesktopWindows(desktop, (hwnd, _) =>
+                    {
+                        GetWindowThreadProcessId(hwnd, out int pid);
+                        if (pid != app.Id || !IsWindowVisible(hwnd)) return true;
+                        var title = new StringBuilder(160);
+                        GetWindowText(hwnd, title, 160);
+                        visible = title.ToString().Contains("Записи");
+                        return !visible;
+                    }, 0);
+                    return visible;
+                }
+                using (var startup = Start(id, file, dir, Autostart.Argument))
+                {
+                    try
+                    {
+                        Check(startup.WaitForExit(8000) && startup.ExitCode == 0, "Startup with Windows exits if CB# is already running");
+                        Thread.Sleep(600);
+                        Check(!EditorVisible(), "Startup with Windows does not open the editor");
+                    }
+                    finally { StopTestChild(startup); }
+                }
                 using var second = Start(id, file, dir);
                 try
                 {
                     Check(second.WaitForExit(8000) && second.ExitCode == 0, "Second copy exits normally");
-                    WaitFor(() =>
-                    {
-                        bool visible = false;
-                        EnumDesktopWindows(desktop, (hwnd, _) =>
-                        {
-                            GetWindowThreadProcessId(hwnd, out int pid);
-                            if (pid != app.Id || !IsWindowVisible(hwnd)) return true;
-                            var title = new StringBuilder(160);
-                            GetWindowText(hwnd, title, 160);
-                            visible = title.ToString().Contains("Записи");
-                            return !visible;
-                        }, 0);
-                        return visible && !IsWindowVisible(panel);
-                    }, "Second launch opens the editor, not a wheel without a destination");
+                    WaitFor(() => EditorVisible() && !IsWindowVisible(panel), "Second launch opens the editor, not a wheel without a destination");
                 }
                 finally { StopTestChild(second); }
                 Send(app, panel, 0x0012); // WM_QUIT for this test process only
@@ -109,10 +120,12 @@ internal static class PackagedApp
         throw new TimeoutException(message);
     }
 
-    private static Process Start(string desktop, string file, string dir)
+    private static Process Start(string desktop, string file, string dir, string? argument = null)
     {
         var info = new Startup { Size = Marshal.SizeOf<Startup>(), Desktop = desktop };
-        if (!CreateProcess(file, null, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, dir, ref info, out var process))
+        // CreateProcess may write to this buffer, so it cannot be a string.
+        var command = argument == null ? null : $"\"{file}\" {argument}\0".ToCharArray();
+        if (!CreateProcess(file, command, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, dir, ref info, out var process))
             throw new Win32Exception(Marshal.GetLastWin32Error());
         try
         {
@@ -153,7 +166,7 @@ internal static class PackagedApp
     private struct Child { public IntPtr Process, Thread; public int Pid, Tid; }
     private delegate bool EnumCallback(IntPtr hwnd, nint extra);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool CreateProcess(string file, string? commandLine, IntPtr security, IntPtr threadSecurity, bool inherit,
+    private static extern bool CreateProcess(string file, char[]? commandLine, IntPtr security, IntPtr threadSecurity, bool inherit,
         uint flags, IntPtr env, string dir, ref Startup startup, out Child child);
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

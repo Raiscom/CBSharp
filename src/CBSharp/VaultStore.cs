@@ -8,6 +8,7 @@ using System.Security;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace CBSharp;
@@ -22,10 +23,11 @@ internal sealed class VaultStore : IDisposable
     private sealed record Document(int Version, bool Pin, byte[] Salt, byte[] Check, Entry[] Entries,
         int Failures = 0, long RetryAt = 0, int EraseAfter = 0, bool Emptied = false);
 
-    private const int Iterations = 600_000, NonceSize = 12, TagSize = 16, Limit = 1024;
+    private const int Iterations = 600_000, NonceSize = 12, TagSize = 16, Limit = 1024, MaxBytes = 8_388_608;
     internal const int SecretLimit = 512, MinimumMaster = 12;
     internal const long MaxSeconds = 31_536_000_000L;
     private static readonly byte[] Purpose = "CBSharp.Vault.v1"u8.ToArray();
+    private static readonly byte[] Transfer = "CBSharp.Vault.Export.v1"u8.ToArray();
     private readonly TimeProvider time;
     private readonly string path;
     private Document? data;
@@ -35,8 +37,15 @@ internal sealed class VaultStore : IDisposable
     internal int Failures => data?.Failures ?? 0;
     internal int EraseAfter => data?.EraseAfter ?? 0;
     internal bool Emptied => data?.Emptied == true;
-    internal int WaitSeconds => (int)Math.Clamp(Math.Ceiling(((data?.RetryAt ?? 0) - time.GetUtcNow().UtcTicks)
-        / (double)TimeSpan.TicksPerSecond), 0, int.MaxValue);
+    // Count the pause on the monotonic clock. Changing the Windows time neither skips nor extends it.
+    private long pauseStart;
+    private double pause;
+    internal int WaitSeconds => pause <= 0 ? 0 : (int)Math.Max(0, Math.Ceiling(pause - time.GetElapsedTime(pauseStart).TotalSeconds));
+    private void Pause(double seconds)
+    {
+        pause = seconds;
+        pauseStart = time.GetTimestamp();
+    }
     internal bool IsPin => data?.Pin == true;
     internal long SessionSeconds { get; private set; } = 120;
     internal long Remaining => !Unlocked ? 0 : Math.Max(0, SessionSeconds - (long)Math.Max(
@@ -47,36 +56,84 @@ internal sealed class VaultStore : IDisposable
         SessionSeconds = seconds;
         if (Remaining == 0 && Unlocked) Lock();
     }
+    // Called for typing and clicks in the vault window. Reading an entry does not extend the session.
+    internal void Touch()
+    {
+        if (!Unlocked || Remaining == 0) return;
+        sessionStart = time.GetTimestamp();
+        unlockedAt = time.GetUtcNow();
+    }
     private int generation;
     internal bool Exists => data != null;
     internal bool Unlocked => key != null;
     internal string FileName => path;
+    internal string Copy => path + ".bak";
     internal bool Faulted { get; private set; }
+    internal bool Restored { get; private set; }
+    // Changes already applied in memory that still have to reach the disk.
+    private bool unsaved, staleCopy;
     internal event Action? Changed;
 
     internal VaultStore(string folder, TimeProvider? clock = null)
     {
         time = clock ?? TimeProvider.System;
         path = Path.Combine(folder, "vault.cbv");
+        Load();
+    }
+
+    // Reopen after a fault. The file may have been in use when it was first read.
+    internal void Retry()
+    {
+        if (!Faulted) return;
+        Lock();
+        Load();
+    }
+
+    private void Load()
+    {
+        Faulted = Restored = false;
+        data = null;
         try
         {
-            if (File.Exists(path))
+            if (File.Exists(path) || File.Exists(Copy))
             {
-                if (new FileInfo(path).Length is <= 0 or > 8_388_608) throw new InvalidDataException();
-                var bytes = ProtectedData.Unprotect(File.ReadAllBytes(path), Purpose, DataProtectionScope.CurrentUser);
-                try { data = JsonSerializer.Deserialize<Document>(bytes); }
-                finally { CryptographicOperations.ZeroMemory(bytes); }
-                if (data is not { Version: 1, Salt.Length: 32, Check.Length: 28, Entries.Length: <= Limit }
-                    || data.Failures is < 0 or > 10000 || data.RetryAt < 0 || !ValidLimit(data.EraseAfter)
-                    || data.Entries.Any(e => e == null || e.Id == Guid.Empty || e.Expires < 0 ||
-                    e.Expires > DateTime.MaxValue.Ticks || e.Name is not { Length: > 28 and <= 400 } ||
-                    e.Secret is not { Length: > 28 and <= 1052 } || e.Secret.Length % 2 != 0)
-                    || data.Entries.Select(e => e.Id).Distinct().Count() != data.Entries.Length)
-                    throw new InvalidDataException();
+                try { data = Parse(path); }
+                catch (Exception ex) when (File.Exists(Copy) &&
+                    ex is FileNotFoundException or CryptographicException or JsonException or InvalidDataException)
+                {
+                    // Read the copy before touching the damaged original.
+                    var copy = Parse(Copy);
+                    if (File.Exists(path)) File.Move(path, path + "." + Guid.NewGuid().ToString("N") + ".damaged");
+                    File.Copy(Copy, path);
+                    data = copy;
+                    Restored = true;
+                }
+                Pause(Math.Clamp((data.RetryAt - time.GetUtcNow().UtcTicks) / (double)TimeSpan.TicksPerSecond, 0, Cooldown(data.Failures)));
+                staleCopy = true;
                 Tick();
             }
         }
         catch (Exception ex) when (IsError(ex)) { Faulted = true; }
+    }
+
+    private static Document Parse(string file)
+    {
+        if (new FileInfo(file).Length is <= 0 or > MaxBytes) throw new InvalidDataException();
+        var bytes = ProtectedData.Unprotect(File.ReadAllBytes(file), Purpose, DataProtectionScope.CurrentUser);
+        try { return Validate(JsonSerializer.Deserialize<Document>(bytes)); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    private static Document Validate(Document? source)
+    {
+        if (source is not { Version: 1, Salt.Length: 32, Check.Length: 28, Entries.Length: <= Limit }
+            || source.Failures is < 0 or > 10000 || source.RetryAt < 0 || !ValidLimit(source.EraseAfter)
+            || source.Entries.Any(e => e == null || e.Id == Guid.Empty || e.Expires < 0 ||
+            e.Expires > DateTime.MaxValue.Ticks || e.Name is not { Length: > 28 and <= 400 } ||
+            e.Secret is not { Length: > 28 and <= 1052 } || e.Secret.Length % 2 != 0)
+            || source.Entries.Select(e => e.Id).Distinct().Count() != source.Entries.Length)
+            throw new InvalidDataException();
+        return source;
     }
 
     internal static bool IsError(Exception ex) => LibraryStore.IsFileError(ex) ||
@@ -109,15 +166,12 @@ internal sealed class VaultStore : IDisposable
     {
         bool pin = data?.Pin ?? createPin;
         if (Faulted || Unlocked || WaitSeconds > 0 || password.Length is 0 or > 256 ||
-            (!Exists && (pin ? password.Length is < 6 or > 12 : password.Length < MinimumMaster))) return false;
+            (!Exists && CheckCode(password, pin) != CodeIssue.None)) return false;
         int attempt = ++generation;
         byte[] salt = data?.Salt ?? RandomNumberGenerator.GetBytes(32);
-        var input = Read(password);
-        var derived = GC.AllocateArray<byte>(32, pinned: true);
+        var derived = await DeriveAsync(password, salt);
         try
         {
-            if (!Exists && pin && MemoryMarshal.Cast<byte, char>(input).IndexOfAnyExceptInRange('0', '9') >= 0) return false;
-            await Task.Run(() => Rfc2898DeriveBytes.Pbkdf2(input, salt, derived, Iterations, HashAlgorithmName.SHA256));
             if (attempt != generation || Faulted) return false;
             if (data == null)
                 Write(new Document(1, pin, salt, Seal(derived, [], Purpose), []));
@@ -130,8 +184,10 @@ internal sealed class VaultStore : IDisposable
                     return false;
                 }
                 if (Failures != 0 || Emptied)
-                    Write(data with { Failures = 0, RetryAt = 0, Emptied = false });
+                    Apply(data with { Failures = 0, RetryAt = 0, Emptied = false });
             }
+            Pause(0);
+            Restored = false;
             key = derived;
             sessionStart = time.GetTimestamp();
             unlockedAt = time.GetUtcNow();
@@ -139,9 +195,141 @@ internal sealed class VaultStore : IDisposable
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(input);
             if (!ReferenceEquals(key, derived)) CryptographicOperations.ZeroMemory(derived);
         }
+    }
+
+    private static async Task<byte[]> DeriveAsync(SecureString password, byte[] salt)
+    {
+        var input = Read(password);
+        var derived = GC.AllocateArray<byte>(32, pinned: true);
+        try
+        {
+            await Task.Run(() => Rfc2898DeriveBytes.Pbkdf2(input, salt, derived, Iterations, HashAlgorithmName.SHA256));
+            return derived;
+        }
+        finally { CryptographicOperations.ZeroMemory(input); }
+    }
+
+    internal enum CodeIssue { None, Length, Digits, Weak }
+
+    // Applies to new codes only, so an existing vault always opens with its old one.
+    internal static CodeIssue CheckCode(SecureString code, bool pin)
+    {
+        if (pin ? code.Length is < 6 or > 12 : code.Length is < MinimumMaster or > 256) return CodeIssue.Length;
+        var bytes = Read(code);
+        try
+        {
+            var text = MemoryMarshal.Cast<byte, char>(bytes);
+            if (pin && text.IndexOfAnyExceptInRange('0', '9') >= 0) return CodeIssue.Digits;
+            int distinct = 0;
+            for (int i = 0; i < text.Length; i++) if (text[..i].IndexOf(text[i]) < 0) distinct++;
+            if (distinct < (pin ? 3 : 5)) return CodeIssue.Weak;
+            // 123123, abcabcabcabc
+            for (int size = 1; size <= text.Length / 2; size++)
+                if (text.Length % size == 0 && text[size..].SequenceEqual(text[..^size])) return CodeIssue.Weak;
+            // 123456, 987654, 789012
+            if (text.IndexOfAnyExceptInRange('0', '9') >= 0) return CodeIssue.None;
+            int step = (text[1] - text[0] + 10) % 10;
+            if (step is not (1 or 9)) return CodeIssue.None;
+            for (int i = 2; i < text.Length; i++)
+                if ((text[i] - text[i - 1] + 10) % 10 != step) return CodeIssue.None;
+            return CodeIssue.Weak;
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    // A wrong current code counts as a failed login. Otherwise an open session would allow guessing it.
+    internal async Task<bool> ChangeCodeAsync(SecureString current, SecureString next, bool pin)
+    {
+        RequireKey();
+        if (current.Length is 0 or > 256 || CheckCode(next, pin) != CodeIssue.None) return false;
+        int attempt = ++generation;
+        byte[] salt = RandomNumberGenerator.GetBytes(32);
+        var old = await DeriveAsync(current, data!.Salt);
+        try
+        {
+            if (attempt != generation) return false;
+            if (!CryptographicOperations.FixedTimeEquals(old, RequireKey()))
+            {
+                RegisterFailure();
+                if (WaitSeconds > 0 || Emptied) Lock();
+                return false;
+            }
+        }
+        finally { CryptographicOperations.ZeroMemory(old); }
+        var fresh = await DeriveAsync(next, salt);
+        try
+        {
+            if (attempt != generation) return false;
+            var previous = RequireKey();
+            Write(data! with { Pin = pin, Salt = salt, Check = Seal(fresh, [], Purpose), Failures = 0, RetryAt = 0,
+                Entries = Reseal(data!.Entries, previous, fresh) });
+            key = fresh;
+            CryptographicOperations.ZeroMemory(previous);
+            Pause(0);
+            return true;
+        }
+        finally { if (!ReferenceEquals(key, fresh)) CryptographicOperations.ZeroMemory(fresh); }
+    }
+
+    private Entry[] Reseal(IEnumerable<Entry> entries, byte[] from, byte[] to)
+    {
+        byte[] Convert(Entry e, byte[] field, byte kind)
+        {
+            var plain = GC.AllocateArray<byte>(field.Length - NonceSize - TagSize, pinned: true);
+            try
+            {
+                var context = Binding(e.Id, e.Expires, kind);
+                Open(from, field, context, plain);
+                return Seal(to, plain, context);
+            }
+            finally { CryptographicOperations.ZeroMemory(plain); }
+        }
+        return entries.Where(e => !Expired(e)).Select(e => e with { Name = Convert(e, e.Name, 1), Secret = Convert(e, e.Secret, 2) }).ToArray();
+    }
+
+    // The exported file has no DPAPI layer, so it opens in another Windows profile.
+    // Its own passphrase is the only protection. A short PIN is never accepted here.
+    internal async Task<int> ExportAsync(string file, SecureString phrase)
+    {
+        RequireKey();
+        if (CheckCode(phrase, false) != CodeIssue.None) throw new ArgumentException();
+        string full = Path.GetFullPath(file), folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        if (new[] { "vault.cbv", "vault.cbv.bak", "library.json", "library.json.bak" }.Any(name =>
+            string.Equals(full, Path.Combine(folder, name), StringComparison.OrdinalIgnoreCase))) throw new InvalidDataException();
+        byte[] salt = RandomNumberGenerator.GetBytes(32);
+        var outer = await DeriveAsync(phrase, salt);
+        try
+        {
+            var entries = Reseal(data!.Entries, RequireKey(), outer);
+            Replace(full, JsonSerializer.SerializeToUtf8Bytes(new Document(1, false, salt, Seal(outer, [], Transfer), entries)), true, 1);
+            return entries.Length;
+        }
+        finally { CryptographicOperations.ZeroMemory(outer); }
+    }
+
+    // Returns null for a wrong passphrase. Entries that are already in the vault are kept as they are.
+    internal async Task<int?> ImportAsync(string file, SecureString phrase)
+    {
+        RequireKey();
+        if (phrase.Length is 0 or > 256) return null;
+        if (new FileInfo(file).Length is <= 0 or > MaxBytes) throw new InvalidDataException();
+        var source = Validate(JsonSerializer.Deserialize<Document>(File.ReadAllBytes(file)));
+        var outer = await DeriveAsync(phrase, source.Salt);
+        try
+        {
+            var current = RequireKey();
+            try { Open(outer, source.Check, Transfer, Span<byte>.Empty); }
+            catch (AuthenticationTagMismatchException) { return null; }
+            var known = data!.Entries.Select(e => e.Id).ToHashSet();
+            var added = Reseal(source.Entries.Where(e => !known.Contains(e.Id)), outer, current);
+            if (added.Length == 0) return 0;
+            if (data!.Entries.Length + added.Length > Limit) throw new InvalidOperationException();
+            Write(data! with { Entries = [..data!.Entries, ..added] });
+            return added.Length;
+        }
+        finally { CryptographicOperations.ZeroMemory(outer); }
     }
 
     internal static int Cooldown(int failures) => failures < 3 ? 0 : Math.Min(300, 5 << Math.Min(6, failures - 3));
@@ -152,12 +340,9 @@ internal sealed class VaultStore : IDisposable
         int seconds = Cooldown(count);
         long retry = seconds == 0 ? 0 : time.GetUtcNow().AddSeconds(seconds).UtcTicks;
         bool wipe = EraseAfter > 0 && count >= EraseAfter && !Emptied;
-        try
-        {
-            Write(data! with { Failures = count, RetryAt = retry, Emptied = wipe || Emptied,
-                Entries = wipe ? [] : data!.Entries });
-        }
-        catch (Exception ex) when (IsError(ex)) { Faulted = true; Lock(); throw; }
+        Pause(seconds);
+        Apply(data! with { Failures = count, RetryAt = retry, Emptied = wipe || Emptied,
+            Entries = wipe ? [] : data!.Entries });
     }
 
     private static bool ValidLimit(int limit) => limit == 0 || limit is >= 5 and <= 100;
@@ -194,28 +379,59 @@ internal sealed class VaultStore : IDisposable
         return context;
     }
 
-    private void Write(Document next)
+    // For changes that must hold even if the file is in use: expiry, failed logins and erasure.
+    // They take effect in memory at once. Tick keeps trying to store them.
+    private void Apply(Document next)
+    {
+        try { Write(next, 1); }
+        catch (Exception ex) when (IsError(ex)) { data = next; unsaved = true; }
+    }
+
+    private void Write(Document next, int attempts = 4)
     {
         if (Faulted) throw new InvalidOperationException();
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         byte[] content = JsonSerializer.SerializeToUtf8Bytes(next);
-        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        byte[] protectedData;
+        try { protectedData = ProtectedData.Protect(content, Purpose, DataProtectionScope.CurrentUser); }
+        finally { CryptographicOperations.ZeroMemory(content); }
+        Replace(path, protectedData, data != null, attempts);
+        data = next;
+        unsaved = false;
+        staleCopy = true;
+        Mirror();
+    }
+
+    // The copy always holds the current state. A previous version could keep deleted passwords.
+    private void Mirror()
+    {
         try
         {
-            var protectedData = ProtectedData.Protect(content, Purpose, DataProtectionScope.CurrentUser);
+            var bytes = File.ReadAllBytes(path);
+            if (!File.Exists(Copy) || !File.ReadAllBytes(Copy).AsSpan().SequenceEqual(bytes)) Replace(Copy, bytes, true, 1);
+            staleCopy = false;
+        }
+        catch (Exception ex) when (IsError(ex)) { }
+    }
+
+    // Antivirus and backup tools can hold the file for a moment.
+    private static void Replace(string file, byte[] bytes, bool overwrite, int attempts)
+    {
+        string temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                stream.Write(protectedData);
+                stream.Write(bytes);
                 stream.Flush(true);
             }
-            File.Move(temporary, path, overwrite: data != null);
-            data = next;
+            for (int i = 1; ; i++)
+            {
+                try { File.Move(temporary, file, overwrite); return; }
+                catch (Exception ex) when (i < attempts && ex is IOException or UnauthorizedAccessException) { Thread.Sleep(40); }
+            }
         }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(content);
-            if (File.Exists(temporary)) File.Delete(temporary);
-        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
     internal void Lock()
@@ -230,10 +446,14 @@ internal sealed class VaultStore : IDisposable
     internal void Tick()
     {
         if (Unlocked && Remaining == 0) Lock();
-        if (Faulted || data == null || !data.Entries.Any(Expired)) return;
-        try { Write(data with { Entries = data.Entries.Where(e => !Expired(e)).ToArray() }); }
-        catch (Exception ex) when (IsError(ex)) { Faulted = true; Lock(); throw; }
-        Changed?.Invoke();
+        if (Faulted || data == null) return;
+        if (data.Entries.Any(Expired))
+        {
+            Apply(data with { Entries = data.Entries.Where(e => !Expired(e)).ToArray() });
+            Changed?.Invoke();
+        }
+        else if (unsaved) Apply(data);
+        else if (staleCopy) Mirror();
     }
 
     private bool Expired(Entry e) => e.Expires != 0 && e.Expires <= time.GetUtcNow().UtcTicks;

@@ -10,6 +10,9 @@ internal static class WheelMeasurements
 {
     internal static int Run()
     {
+        // Creating the application registers the pack:// scheme used by the bundled fonts.
+        var app = new App();
+        app.InitializeComponent();
         var dial = new Wheel();
         void Layout()
         {
@@ -45,6 +48,7 @@ internal static class WheelMeasurements
         var large = library with { Items = Enumerable.Range(0, 10000).Select(i =>
             new Clip(Guid.NewGuid(), $"Entry {i}", "test", $"Folder {i % 40}")).ToList() };
         Measure("10k entries reset", _ => dial.Reset(large), 48);
+        GC.KeepAlive(app);
         return 0;
     }
 }

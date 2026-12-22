@@ -69,8 +69,9 @@ internal sealed partial class Wheel
         Label(dc, Query.Length == 0 ? T("Карта", "Map") : T("Поиск   /   ", "Search   /   ") + Query, 63, 38, 15, palette.CoreText, ToolsEnabled ? 236 : 425, true, left: true);
         if (ToolsEnabled)
         {
-            var first = Hot == CaptureSelection ? palette.MapMarks[0] : palette.CoreSubtle;
+            var first = Selected || Hot == CaptureSelection ? palette.MapMarks[0] : palette.CoreSubtle;
             var second = Hot == Safe ? palette.MapMarks[0] : palette.CoreSubtle;
+            if (Selected) dc.DrawEllipse(Tint(first, Hot == CaptureSelection ? (byte)95 : (byte)60), null, new Point(318, 39), 10, 10);
             Glyph(dc, 318, 39, "plus", first, .8);
             Label(dc, T("Сохранить", "Save"), 366, 38, 12, first, 80);
             Glyph(dc, 422, 38, "lock", second, .8);
@@ -120,9 +121,11 @@ internal sealed partial class Wheel
         dc.DrawEllipse(Hot == Manage ? Accent : Face, Stroke(Hot == Manage ? Accent : Edge), MapHub, 39, 39);
         Glyph(dc, MapHub.X, MapHub.Y - 8, "edit", Hot == Manage ? palette.OnAccent[0] : White, .94);
         Label(dc, T("Записи", "Entries"), MapHub.X, MapHub.Y + 12, 12, Hot == Manage ? palette.OnAccent[0] : White, 76, true);
-        string hint = Item(Hot) is Clip itemHot ? Summary(itemHot.Body) :
+        bool editable = ToolsEnabled && Item(Hot) != null;
+        string hint = Item(Hot) is Clip itemHot ? Summary(itemHot.Body) : Prompt != null ? Prompt :
             Model.HasChildPages ? T("Колёсико листает содержимое папки", "Scroll to browse this folder") : T("Начните печатать для поиска", "Type to search");
-        Label(dc, hint, 36, 393, 12.5, Item(Hot) == null ? palette.CoreSubtle : palette.CoreText, 472, left: true);
+        Label(dc, hint, 36, 393, 12.5, Item(Hot) == null ? palette.CoreSubtle : palette.CoreText, editable ? 300 : 472, left: true);
+        if (editable) Label(dc, Selected ? T("Ctrl + щелчок: замена", "Ctrl + click: replace") : T("Ctrl + щелчок: изменить", "Ctrl + click: edit"), 428, 393, 12, palette.CoreSubtle, 164);
         if (Model.CurrentPages > 1)
         {
             Glyph(dc, 539, 393, "left", Hot == Previous ? palette.CoreText : palette.CoreSubtle, .8);

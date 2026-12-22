@@ -4,6 +4,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -24,6 +25,8 @@ public partial class App : Application
     private WheelWindow? wheel;
     private VaultStore? vault;
     private VaultWindow? safe;
+    private readonly UpdateState updates = new(new Updater());
+    private readonly DispatcherTimer updateTimer = new() { Interval = TimeSpan.FromSeconds(20) };
     private readonly DispatcherTimer vaultTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer handover = new() { Interval = TimeSpan.FromSeconds(2) };
 
@@ -46,12 +49,18 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args is [Updater.ApplyArgument, ..])
+        {
+            Shutdown(Updater.Apply(e.Args));
+            return;
+        }
         string folder = Path.Combine(AppContext.BaseDirectory, "Data");
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(folder.ToUpperInvariant())));
         wake = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\CBSharp." + key, out bool first);
+        bool autostart = Array.Exists(e.Args, a => a == Autostart.Argument);
         if (!first)
         {
-            wake.Set();
+            if (!autostart) wake.Set();
             Shutdown();
             return;
         }
@@ -66,7 +75,7 @@ public partial class App : Application
         {
             MessageBox.Show(english ? $"Could not open the CB# library.\n{folder}\n\nCheck the folder permissions, library.json and library.json.bak. Extract the ZIP before starting CB#."
                 : $"Не удалось открыть библиотеку CB#.\n{folder}\n\nПроверьте доступ к папке и файлы library.json и library.json.bak. Если вы открыли архив, сначала распакуйте его.",
-                english ? "CB#  ·  Library unavailable" : "CB#  ·  Библиотека недоступна", MessageBoxButton.OK, MessageBoxImage.Warning);
+                english ? "Clipboard#  ·  Library unavailable" : "Clipboard#  ·  Библиотека недоступна", MessageBoxButton.OK, MessageBoxImage.Warning);
             Shutdown(1);
             return;
         }
@@ -86,6 +95,7 @@ public partial class App : Application
             Manage = add => { if (add) panel.OpenNew(); else panel.Open(); },
             SwitchLayout = panel.ChangeLayout,
             SaveSelection = panel.SaveSelection,
+            UpdateEntry = panel.UpdateEntry,
             SafeRequested = OpenSafe
         };
         wheel.Dial.ToolsEnabled = true;
@@ -118,9 +128,17 @@ public partial class App : Application
             }
             else if (args.Button == Forms.MouseButtons.Left) panel.Open();
         };
+        panel.Updates = updates;
+        panel.UpdateRequested = RunUpdate;
+        updates.Changed += () => { panel.RefreshUpdates(); trayMenu?.Refresh(); };
+        updateTimer.Tick += UpdateTick;
+        updateTimer.Start();
+        string? finished = e.Args is [Updater.DoneArgument or Updater.FailedArgument, _] ? e.Args[0] : null;
+        string? leftovers = finished == null ? null : e.Args[1];
+        Task.Run(() => Updater.Cleanup(leftovers));
         panel.Hotkey = hotkey;
         panel.HotkeyChanged = RefreshTray;
-        wheel.Notify = text => tray.ShowBalloonTip(2300, "CB#", text, Forms.ToolTipIcon.Info);
+        wheel.Notify = text => tray.ShowBalloonTip(2300, "Clipboard#", text, Forms.ToolTipIcon.Info);
         RefreshTray();
         // Launching a shortcut from Explorer has no insertion target. Only
         // the global hotkey can open the wheel for live insertion.
@@ -131,10 +149,65 @@ public partial class App : Application
             panel.OpenPreferences();
             panel.Report(warning ?? Ui.T("Сочетание занято. Выберите другую горячую клавишу.", "Shortcut in use. Choose another keyboard shortcut."));
         }
-        else
+        else if (finished != null)
+            wheel.Notify(finished == Updater.DoneArgument ? Ui.T($"Установлена версия {Version}.", $"Version {Version} installed.")
+                : Ui.T("Обновить не удалось. Работает прежняя версия.", "Update failed. The previous version is running."));
+        else if (!autostart)
         {
             wheel.Notify(Ui.T($"Нажмите {hotkey.Active} для вставки. Чтобы сохранить текст, сначала выделите его.",
                 $"Press {hotkey.Active} to insert. Select text first to save it."));
+        }
+    }
+
+    private async void UpdateTick(object? sender, EventArgs e)
+    {
+        updateTimer.Interval = TimeSpan.FromDays(1);
+        if (panel?.Data.CheckUpdates != true || updates.Offered) return;
+        await updates.CheckAsync(Updater.Installed, panel.Data.Language, quiet: true);
+        if (updates.Release is Release found)
+            wheel?.Notify?.Invoke(Ui.T($"Доступна версия {found.Version}. Чтобы обновить, щёлкните правой кнопкой по значку CB#.",
+                $"Version {found.Version} is available. Right-click the CB# icon to update."));
+    }
+
+    private async void RunUpdate()
+    {
+        if (panel == null || updates.Busy) return;
+        if (updates.Release is not Release found)
+        {
+            await updates.CheckAsync(Updater.Installed, panel.Data.Language, quiet: false);
+            return;
+        }
+        void Say(string message)
+        {
+            if (panel.IsVisible) panel.Report(message);
+            else wheel?.Notify?.Invoke(message);
+        }
+        try
+        {
+            if (found.Package == null || !Updater.CanInstall)
+            {
+                Process.Start(new ProcessStartInfo(found.Page.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+                return;
+            }
+            if (panel.HasDialog) { Say(Ui.T("Сначала закройте открытое окно CB#.", "Close the open CB# window first.")); return; }
+            long size = Math.Max(1, (found.Size + 524_288) / 1_048_576);
+            string question = updates.Status == UpdateState.Step.Ready
+                ? Ui.T($"Установить версию {found.Version}? CB# перезапустится. Записи и пароли сохранятся.", $"Install version {found.Version}? CB# restarts. Your entries and passwords are kept.")
+                : Ui.T($"Обновить версию {Version} до {found.Version}? С GitHub загрузится {size} МБ, затем CB# перезапустится. Записи и пароли сохранятся.",
+                    $"Update version {Version} to {found.Version}? CB# downloads {size} MB from GitHub and restarts. Your entries and passwords are kept.");
+            if (!panel.Confirm(question,
+                Ui.T("Обновить", "Update"))) return;
+            if (!await updates.DownloadAsync())
+            {
+                Say(Ui.T("Не удалось загрузить обновление. Проверьте подключение и повторите.", "Could not download the update. Check your connection and try again."));
+                return;
+            }
+            if (panel.HasDialog) { Say(Ui.T("Обновление загружено. Закройте открытое окно CB# и нажмите «Установить».", "Update downloaded. Close the open CB# window, then select Install.")); return; }
+            panel.TryExit(() => { Updater.Launch(updates.Package!); return true; });
+        }
+        catch (Exception ex) when (Updater.IsError(ex))
+        {
+            Say(Ui.T("Не удалось запустить обновление. Возможно, его блокирует антивирус.", "Could not start the update. Your antivirus may be blocking it."));
         }
     }
 
@@ -161,6 +234,7 @@ public partial class App : Application
     private void SecureDesktop() => Dispatcher.InvokeAsync(() =>
     {
         vault?.Lock();
+        SecretClipboard.Clear();
         safe?.Close();
         wheel?.Dismiss(false);
     }, DispatcherPriority.Send);
@@ -170,9 +244,12 @@ public partial class App : Application
         if (safe != null || panel == null || vault == null) return;
         try
         {
+            vault.Retry();
             vault.Tick();
-            safe = new VaultWindow(vault, panel.Data.SecretLifetimeSeconds, field != null, selectedText, copied);
+            safe = new VaultWindow(vault, panel.Data.SecretLifetimeSeconds, field != null, selectedText, copied, field?.Target.Describe()) { SaveSession = panel.SaveVaultSession };
             panel.ShowOwnedDialog(safe);
+            if (safe.Copied)
+                wheel?.Notify?.Invoke(Ui.T($"Пароль скопирован. Буфер очистится через {SecretClipboard.Seconds} секунд.", $"Password copied. The clipboard will be cleared in {SecretClipboard.Seconds} seconds."));
             if (safe.Selected is Guid id && field != null && !await field.InsertAsync(vault, id))
                 wheel?.Notify?.Invoke(Ui.T("Пароль не введён. Проверьте исходное поле и фокус.", "Not filled. Check the original password field and focus."));
         }
@@ -202,16 +279,18 @@ public partial class App : Application
     {
         if (tray == null) return;
         panel!.RefreshShortcut();
-        tray.Text = hotkey?.Active is Shortcut key ? $"CB# {Version}  ·  {key}  ·  {MenuModel.LayoutName(panel.Data.Layout)}" : Ui.T("CB#  ·  Выберите горячую клавишу", "CB#  ·  Choose a shortcut");
+        tray.Text = hotkey?.Active is Shortcut key ? $"Clipboard# {Version}  ·  {key}  ·  {MenuModel.LayoutName(panel.Data.Layout)}" : Ui.T("Clipboard#  ·  Выберите горячую клавишу", "Clipboard#  ·  Choose a shortcut");
         trayMenu?.Refresh();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         vaultTimer.Stop();
+        updateTimer.Stop();
         SystemEvents.SessionSwitch -= SessionSwitch;
         SystemEvents.PowerModeChanged -= PowerChanged;
         vault?.Dispose();
+        SecretClipboard.Clear();
         handover.Stop();
         listener?.Unregister(null);
         wake?.Dispose();

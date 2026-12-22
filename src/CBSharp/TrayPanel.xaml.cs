@@ -10,18 +10,28 @@ namespace CBSharp;
 internal partial class TrayPanel : Window
 {
     private readonly MainWindow editor;
+    internal OutsideWatch Outside { get; }
+    private const double UpdateHeight = 38;
+    private readonly double height;
 
     internal TrayPanel(MainWindow editor)
     {
         this.editor = editor;
         InitializeComponent();
+        height = Height;
         VersionText.Text = typeof(App).Assembly.GetName().Version!.ToString(3);
+        Outside = new OutsideWatch(this, Hide);
         Deactivated += (_, _) => { if (IsVisible) Hide(); };
         Refresh();
     }
 
     internal void Refresh()
     {
+        bool offered = editor.Updates?.Offered == true;
+        UpdateItem.Visibility = offered ? Visibility.Visible : Visibility.Collapsed;
+        UpdateItem.IsEnabled = editor.Updates?.Busy != true;
+        UpdateText.Text = offered ? editor.Updates!.Label : "";
+        Height = height + (offered ? UpdateHeight : 0);
         ShortcutText.Text = editor.Hotkey?.Active?.ToString() ?? (editor.Hotkey == null ?
             editor.Data.Shortcut.ToString() : Ui.T("Не задана", "Unassigned"));
         Folders.Tag = editor.Data.Layout == MenuLayout.Folders ? "selected" : null;
@@ -44,7 +54,7 @@ internal partial class TrayPanel : Window
         int top = Math.Clamp(preferred, area.Top + gap, Math.Max(area.Top + gap, area.Bottom - h - gap));
         SetWindowPos(handle, IntPtr.Zero, left, top, w, h, 0x0014);
         Show();
-        Activate();
+        Activation.Take(this);
         OpenButton.Focus();
     }
 
@@ -63,6 +73,7 @@ internal partial class TrayPanel : Window
     private void OpenSettings(object sender, RoutedEventArgs e) { Hide(); editor.OpenPreferences(); }
     private void OpenSafe(object sender, RoutedEventArgs e) { Hide(); editor.ShowSafe?.Invoke(); }
     private void OpenAppearance(object sender, RoutedEventArgs e) { Hide(); editor.Open(); editor.ShowAppearance(); }
+    private void RunUpdate(object sender, RoutedEventArgs e) { Hide(); editor.UpdateRequested?.Invoke(); }
     private void Quit(object sender, RoutedEventArgs e) { Hide(); editor.RequestExit(); }
 
     private void KeyPressed(object sender, KeyEventArgs e)

@@ -27,7 +27,7 @@
             </Directory>
         </StandardDirectory>
         <StandardDirectory Id="ProgramMenuFolder"/>
-        <Feature Id="Main" Title="CB#" Level="1"><ComponentRef Id="CBSharpApplication"/></Feature>
+        <Feature Id="Main" Title="Clipboard#" Level="1"><ComponentRef Id="CBSharpApplication"/></Feature>
 
         <Property Id="ErrorDialog" Value="ErrorDlg"/>
         <EnsureTable Id="ListBox"/>

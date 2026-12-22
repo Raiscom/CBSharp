@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -26,6 +27,21 @@ internal readonly record struct PasteTarget(IntPtr Window, IntPtr Focus, uint Pr
             SetForegroundWindow(Window);
     }
 
+    // The program name comes from Windows. A page or program chooses its own window title.
+    internal string? Describe()
+    {
+        try
+        {
+            using var process = Process.GetProcessById((int)ProcessId);
+            var buffer = new StringBuilder(200);
+            GetWindowText(Window, buffer, buffer.Capacity);
+            string title = buffer.ToString().Trim();
+            if (title.Length > 60) title = title[..(char.IsHighSurrogate(title[58]) ? 58 : 59)] + "…";
+            return title.Length == 0 ? process.ProcessName : $"{process.ProcessName} — «{title}»";
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return null; }
+    }
+
     private static string ClassName(IntPtr hwnd)
     {
         var buffer = new StringBuilder(160);
@@ -46,11 +62,12 @@ internal readonly record struct PasteTarget(IntPtr Window, IntPtr Focus, uint Pr
         }
     }
 
-    internal InputResult CopySelection() => Send([Key(0x11), Key(0x43), Key(0x43, true), Key(0x11, true)]);
+    // Ctrl may still be held after Ctrl+click. The closing key-up is always sent, so Ctrl never gets stuck.
+    internal InputResult CopySelection() => Send([Key(0x11), Key(0x43), Key(0x43, true), Key(0x11, true)], control: true);
 
     internal static bool IsDown(Shortcut shortcut) => Down(KeyInterop.VirtualKeyFromKey(shortcut.Key));
 
-    internal async Task<bool> WaitForFocus()
+    internal async Task<bool> WaitForFocus(bool control = false)
     {
         if (Window == IntPtr.Zero || Focus == IntPtr.Zero) return false;
         for (int i = 0; i < 80; i++)
@@ -59,13 +76,14 @@ internal readonly record struct PasteTarget(IntPtr Window, IntPtr Focus, uint Pr
             IntPtr actual = GetForegroundWindow();
             if (actual != Window)
             {
-                if (i < 10 && actual == IntPtr.Zero) continue;
+                // Windows and the other program need a moment to pass the focus.
+                if (i < 15 && (actual == IntPtr.Zero || Owned(actual))) continue;
                 return false;
             }
-            if (KeysHeld()) continue;
+            if (KeysHeld(control)) continue;
             var actualTarget = Capture();
             if (actualTarget == this) return true;
-            if (actualTarget.Window != IntPtr.Zero || i >= 10) return false;
+            if (i >= 15) return false;
         }
         return false;
     }
@@ -136,16 +154,18 @@ internal readonly record struct PasteTarget(IntPtr Window, IntPtr Focus, uint Pr
         return Send(keys, stamp);
     }
 
-    private InputResult Send(Input[] keys, WindowsClipboard.Stamp? stamp = null)
+    private static bool Owned(IntPtr window) => GetWindowThreadProcessId(window, out uint process) != 0 && process == Environment.ProcessId;
+
+    private InputResult Send(Input[] keys, WindowsClipboard.Stamp? stamp = null, bool control = false)
     {
-        if (Window == IntPtr.Zero || Focus == IntPtr.Zero || KeysHeld() || Capture() != this)
+        if (Window == IntPtr.Zero || Focus == IntPtr.Zero || KeysHeld(control) || Capture() != this)
             return InputResult.FocusChanged;
         if (stamp.HasValue && !stamp.Value.IsCurrent) return InputResult.ClipboardChanged;
         uint count = SendInput((uint)keys.Length, keys, Marshal.SizeOf<Input>());
         return count == keys.Length ? InputResult.Sent : count == 0 ? InputResult.Blocked : InputResult.Partial;
     }
 
-    private static bool KeysHeld() => Down(0x10) || Down(0x11) || Down(0x12) || Down(0x5B) || Down(0x5C)
+    private static bool KeysHeld(bool control) => Down(0x10) || (!control && Down(0x11)) || Down(0x12) || Down(0x5B) || Down(0x5C)
         || Down(0x0D) || Down(0x56) || Down(1);
     private static bool Down(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
     private static Input Unicode(char code, bool up) => new()
@@ -178,6 +198,7 @@ internal readonly record struct PasteTarget(IntPtr Window, IntPtr Focus, uint Pr
     }
 
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int capacity);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowLong(IntPtr hwnd, int index);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int capacity);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SendMessageTimeout(IntPtr field, uint message, nuint wparam, string? value, uint flags, uint timeout, out nuint result);

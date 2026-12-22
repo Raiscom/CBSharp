@@ -50,6 +50,9 @@ internal static class Samples
         new("Check mark", "✓", "Symbols")
     ];
 
+    // The user did not choose these names, so they need not outlive the sample text.
+    internal static bool IsSampleTitle(string title) => Legacy.Concat(Russian).Concat(English).Any(e => e.Title == title);
+
     private static Entry[] For(UiLanguage language) => language == UiLanguage.English ? English : Russian;
 
     internal static Library Create(UiLanguage language) => new()

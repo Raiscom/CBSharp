@@ -9,9 +9,10 @@
     <Nullable>enable</Nullable>
     <ApplicationIcon>Assets\CBSharp.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.6.0</Version>
-    <Product>CB#</Product>
-    <Title>CB# — Быстрый буфер</Title>
+    <Version>0.8.5</Version>
+    <Product>Clipboard#</Product>
+    <AssemblyTitle>Clipboard#</AssemblyTitle>
+    <Title>Clipboard# — Быстрый буфер</Title>
     <Description>Панель быстрого доступа к текстам и командам</Description>
     <Company>CB#</Company>
     <DebugType>embedded</DebugType>

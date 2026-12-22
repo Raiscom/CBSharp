@@ -24,8 +24,10 @@ public partial class MainWindow : Window
     }
 
     private readonly LibraryStore store;
-    private readonly DispatcherTimer toast = new() { Interval = TimeSpan.FromSeconds(4) };
+    private readonly DispatcherTimer toast = new();
+    private List<(int Index, Clip Item)> removed = [];
     private Library library;
+    private string? failure;
     private Clip? editing;
     private (string, string, string, bool) before;
     private (string, string, string, bool) Draft => (NameField.Text, BodyField.Text, GroupField.Text, PinField.IsChecked == true);
@@ -38,15 +40,56 @@ public partial class MainWindow : Window
     internal bool CanSummon => dialogs == 0 && !exiting && !(preferences && KeyField.IsKeyboardFocused);
     internal Hotkey? Hotkey { get; set; }
     internal Action? HotkeyChanged { get; set; }
+    internal Autostart Startup { get; set; } = new();
+    internal UpdateState? Updates { get; set; }
+    internal Action? UpdateRequested { get; set; }
+    internal bool HasDialog => dialogs != 0;
+    private void UpdateClick(object sender, RoutedEventArgs e) => UpdateRequested?.Invoke();
+    internal void RefreshUpdates()
+    {
+        UpdateButton.Content = Updates?.Label ?? Ui.T("Проверить сейчас", "Check now");
+        UpdateButton.IsEnabled = Updates?.Busy != true;
+    }
+
     internal Action? ShowPreview { get; set; }
     internal Action? ShowSafe { get; set; }
     internal Action<long>? SessionChanged { get; set; }
     private void OpenSafeClick(object sender, RoutedEventArgs e) => ShowSafe?.Invoke();
-    internal bool SaveSelection(Clip item)
+    internal bool SaveVaultSession(long seconds)
     {
-        if (!Commit(library.Upsert(item) with { RecentFolder = item.Group })) return false;
-        Refresh(editing?.Id, keepDraft: true);
+        if (!Commit(library with { VaultSessionSeconds = seconds })) return false;
+        // The vault can be opened from the settings. Saving them later must not bring the old value back.
+        if (preferences) Session.Set(seconds);
         return true;
+    }
+
+    // Both return the reason if the entry was not saved.
+    internal string? SaveSelection(Clip item)
+    {
+        if (!Commit(library.Upsert(item) with { RecentFolder = item.Group })) return failure;
+        Refresh(editing?.Id, keepDraft: true);
+        return null;
+    }
+
+    internal string? UpdateEntry(Clip item)
+    {
+        if (library.Items.All(x => x.Id != item.Id)) return Ui.T("Этой записи больше нет в библиотеке.", "This entry is no longer in the library.");
+        bool open = editing?.Id == item.Id;
+        if (open && Draft != before)
+            return Ui.T("Эта запись открыта в редакторе, и в ней есть несохранённые изменения. Сначала сохраните или отмените их.",
+                "This entry is open in the editor with unsaved changes. Save or cancel them first.");
+        if (!Commit(library.Upsert(item))) return failure;
+        if (open)
+        {
+            // Otherwise the next save in the editor would bring the old text back.
+            editing = item;
+            NameField.Text = item.Title;
+            BodyField.Text = item.Body;
+            before = Draft;
+        }
+        Refresh(editing?.Id, keepDraft: true);
+        MarkExamples();
+        return null;
     }
 
     internal void ShowOwnedDialog(Window dialog)
@@ -142,14 +185,17 @@ public partial class MainWindow : Window
         if (dialogs == 0) { CloseFolders(); Hide(); } // Keep an unfinished draft until the editor is opened again.
     }
 
-    internal void RequestExit()
+    internal void RequestExit() => TryExit(() => true);
+
+    internal bool TryExit(Func<bool> prepare)
     {
-        if (dialogs != 0 || !CanLeave()) return;
+        if (dialogs != 0 || !CanLeave() || !prepare()) return false;
         exiting = true;
         Application.Current.Shutdown();
+        return true;
     }
 
-    private bool Confirm(string message, string action)
+    internal bool Confirm(string message, string action)
     {
         dialogs++;
         try
@@ -171,14 +217,19 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (LibraryStore.IsFileError(ex))
         {
-            Report(ex is InvalidDataException ? ex.Message : Ui.T("Не удалось записать файл. Проверьте доступ к папке Data и свободное место.", "Could not write the file. Check access to the Data folder and available disk space."));
+            failure = ex is InvalidDataException ? ex.Message : Ui.T("Не удалось записать файл. Проверьте доступ к папке Data и свободное место.", "Could not write the file. Check access to the Data folder and available disk space.");
+            Report(failure);
             return false;
         }
     }
 
-    internal void Report(string message)
+    internal void Report(string message) => Report(message, false);
+
+    private void Report(string message, bool undo)
     {
         toast.Stop();
+        toast.Interval = TimeSpan.FromSeconds(undo ? 10 : 4);
+        UndoButton.Visibility = undo ? Visibility.Visible : Visibility.Collapsed;
         MessageText.Text = message;
         Message.Visibility = Visibility.Visible;
         toast.Start();
@@ -225,6 +276,7 @@ public partial class MainWindow : Window
 
     internal void RefreshShortcut()
     {
+        RefreshUpdates();
         ShortcutBadge.Text = (Hotkey?.Active ?? library.Shortcut).ToString();
         if (preferences && proposed == library.Shortcut)
             KeyHint.Text = Ui.T("В поле нажмите сочетание с Ctrl или Alt. Можно добавить Shift.", "Press a shortcut using Ctrl or Alt. You can also use Shift.");
@@ -309,9 +361,44 @@ public partial class MainWindow : Window
     {
         if (editing == null || !Confirm(Ui.T($"Удалить запись «{editing.Title}»?", $"Delete “{editing.Title}”?"), Ui.T("Удалить", "Delete"))) return;
         int previous = Entries.SelectedIndex;
-        if (Commit(library.Without(editing.Id)))
-            Refresh(rows.ElementAtOrDefault(previous + 1)?.Item.Id ?? rows.ElementAtOrDefault(previous - 1)?.Item.Id);
+        if (!Remove(item => item.Id == editing.Id)) return;
+        Refresh(rows.ElementAtOrDefault(previous + 1)?.Item.Id ?? rows.ElementAtOrDefault(previous - 1)?.Item.Id);
+        Report(Ui.T($"Запись «{removed[0].Item.Title}» удалена.", $"“{removed[0].Item.Title}” deleted."), true);
     }
+
+    internal bool Remove(Func<Clip, bool> match)
+    {
+        var found = library.Items.Select((item, index) => (Index: index, Item: item)).Where(x => match(x.Item)).ToList();
+        if (found.Count == 0 || !Commit(library with { Items = library.Items.Where(item => !match(item)).ToList() })) return false;
+        removed = found;
+        return true;
+    }
+
+    private void UndoClick(object sender, RoutedEventArgs e) => Undo();
+
+    // The last deletion can be undone until CB# quits, even after the message is gone.
+    internal void Undo()
+    {
+        if (removed.Count == 0 || !Commit(Samples.Localize(library.Restore(removed), library.Language))) return;
+        var id = removed[0].Item.Id;
+        int count = removed.Count;
+        removed = [];
+        bool keep = preferences || Styling || Draft != before;
+        if (!keep)
+        {
+            group = null;
+            pinned = false;
+            syncing = true;
+            Search.Clear();
+            syncing = false;
+        }
+        Refresh(keep ? editing?.Id : id, keep);
+        MarkExamples();
+        Report(count == 1 ? Ui.T("Запись возвращена.", "Entry restored.") : Ui.T($"Возвращено записей: {count}.", $"Entries restored: {count}."));
+    }
+
+    private void MarkExamples() =>
+        ClearExamples.Visibility = library.Items.Any(c => c.Example) ? Visibility.Visible : Visibility.Collapsed;
 
     private void Move(int delta)
     {
@@ -428,9 +515,11 @@ public partial class MainWindow : Window
         Retention.Set(library.SecretLifetimeSeconds);
         Session.Set(library.VaultSessionSeconds);
         KeyField.Text = proposed.ToString();
+        StartupField.IsChecked = Startup.Enabled;
+        UpdatesField.IsChecked = library.CheckUpdates;
         DirectField.IsChecked = library.DirectInput;
         ExcludeField.IsChecked = library.ExcludeFromHistory;
-        ClearExamples.Visibility = library.Items.Any(c => c.Example) ? Visibility.Visible : Visibility.Collapsed;
+        MarkExamples();
         RefreshShortcut();
         KeyField.Focus();
     }
@@ -459,7 +548,7 @@ public partial class MainWindow : Window
         if (!Retention.TryRead(out long seconds)) { Report((string)FindResource("Ui.InvalidTime")); return; }
         if (!Session.TryRead(out long session) || session == 0) { Report(Ui.T("Укажите длительность сеанса от 1 секунды.", "Enter a session duration of at least one second.")); return; }
         var candidate = library with { Shortcut = proposed, SecretLifetimeSeconds = seconds, VaultSessionSeconds = session, ExcludeFromHistory = ExcludeField.IsChecked == true,
-            DirectInput = DirectField.IsChecked == true };
+            DirectInput = DirectField.IsChecked == true, CheckUpdates = UpdatesField.IsChecked == true };
         bool tried = false;
         if (Hotkey?.TryChange(proposed, () => { tried = true; return Commit(candidate); }) != true)
         {
@@ -468,7 +557,10 @@ public partial class MainWindow : Window
         }
         SessionChanged?.Invoke(session);
         HotkeyChanged?.Invoke();
+        bool startup = Startup.Set(StartupField.IsChecked == true);
         Back();
+        if (!startup) Report(Ui.T("Настройки сохранены, но автозапуск изменить не удалось. Проверьте, не запрещает ли это антивирус, и длину пути к CB#.",
+            "Settings saved, but startup could not be changed. Check your antivirus and the length of the path to CB#."));
     }
 
     private void ImportClick(object sender, RoutedEventArgs e)
@@ -509,11 +601,11 @@ public partial class MainWindow : Window
     private void ExamplesClick(object sender, RoutedEventArgs e)
     {
         if (!Confirm(Ui.T("Удалить все неизменённые примеры? Ваши записи останутся.", "Remove all unchanged examples? Your entries will be kept."), Ui.T("Удалить", "Remove"))) return;
-        if (Commit(library with { Items = library.Items.Where(c => !c.Example).ToList() }))
+        if (Remove(item => item.Example))
         {
-            ClearExamples.Visibility = Visibility.Collapsed;
+            MarkExamples();
             Refresh(keepDraft: true);
-            Report(Ui.T("Примеры удалены.", "Examples removed."));
+            Report(Ui.T("Примеры удалены.", "Examples removed."), true);
         }
     }
 
@@ -541,6 +633,7 @@ public partial class MainWindow : Window
         else if (mods == ModifierKeys.Control && key is Key.S or Key.Enter) Save();
         else if (preferences && KeyField.IsKeyboardFocused && key != Key.Tab) RecordShortcut(key, mods);
         else if (key == Key.N && mods == ModifierKeys.Control) NewEntry();
+        else if (key == Key.Z && mods == ModifierKeys.Control && removed.Count > 0 && Keyboard.FocusedElement is not TextBox) Undo();
         else if (key == Key.F && mods == ModifierKeys.Control) { Search.Focus(); Search.SelectAll(); }
         else if (key == Key.OemComma && mods == ModifierKeys.Control) ShowPreferences();
         else if (key is Key.Up or Key.Down && mods == ModifierKeys.Alt) Move(key == Key.Up ? -1 : 1);

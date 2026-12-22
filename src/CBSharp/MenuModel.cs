@@ -69,7 +69,9 @@ internal sealed class MenuModel
         {
             var pinned = list.Where(c => c.Pinned).ToList();
             var nodes = new List<MenuNode>();
-            if (IsMap && pinned.Count != 0) nodes.Add(new MenuNode(Language == UiLanguage.English ? "Pinned" : "Быстрые", 5, null, pinned));
+            // Six pinned entries fill the first page and push every folder off it.
+            bool crowded = pinned.Count >= Capacity && pinned.Count < list.Count;
+            if (pinned.Count != 0 && (IsMap || crowded)) nodes.Add(new MenuNode(Language == UiLanguage.English ? "Pinned" : "Быстрые", 5, null, pinned));
             else nodes.AddRange(pinned.Select(Direct));
             var groups = list.Where(c => !c.Pinned).ToLookup(c => c.Group, Library.Comparer);
             foreach (var name in library.Groups())
@@ -82,6 +84,24 @@ internal sealed class MenuModel
             Hot = IsMap ? Leaf(0, 0) : 0;
         }
         return true;
+    }
+
+    // Opens the page and folder that hold the entry.
+    internal void Reveal(Guid id)
+    {
+        for (int i = 0; i < roots.Count; i++)
+        {
+            int child = roots[i].Children.ToList().FindIndex(x => x.Id == id);
+            if (child < 0 && roots[i].Entry?.Id != id) continue;
+            ClearBranch();
+            Page = i / Capacity;
+            int slot = i % Capacity;
+            if (child < 0) { Hot = slot; return; }
+            Active = slot;
+            offsets[slot] = child / ChildCapacity;
+            Hot = Leaf(slot, child % ChildCapacity);
+            return;
+        }
     }
 
     internal MenuNode? Node(int slot) => slot >= 0 && slot < Used ? roots[Page * Capacity + slot] : null;

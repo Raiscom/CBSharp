@@ -1,7 +1,7 @@
 <Window x:Class="CBSharp.TrayPanel" x:ClassModifier="internal"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="CB#" Width="302" Height="372" ShowInTaskbar="False" Topmost="True"
+ Title="Clipboard#" Width="302" Height="372" ShowInTaskbar="False" Topmost="True"
  WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="{x:Null}"
  FontFamily="{StaticResource BodyFont}" FontSize="13" Foreground="{StaticResource Ink}"
  UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal" FocusVisualStyle="{x:Null}"
@@ -13,7 +13,10 @@
                 <Border DockPanel.Dock="Right" CornerRadius="6" Background="#30303B" Padding="9,4" VerticalAlignment="Center">
                     <TextBlock x:Name="ShortcutText" FontSize="12" FontWeight="Medium" Foreground="#D6D1EB"/>
                 </Border>
-                <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" FontSize="18" Text="CB#"/>
+                <!-- A long shortcut leaves less room, so the name shrinks instead of being cut off. -->
+                <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,0,8,0">
+                    <TextBlock FontWeight="SemiBold" FontSize="18" Text="Clipboard#"/>
+                </Viewbox>
             </DockPanel>
             <Border Height="1" Background="{StaticResource Line}" Margin="9,3,9,5"/>
             <Button x:Name="OpenButton" Style="{StaticResource FlyoutButton}" Click="OpenEditor">
@@ -54,6 +57,12 @@
                 <DockPanel>
                     <TextBlock FontFamily="Segoe MDL2 Assets" Width="29" FontSize="16" VerticalAlignment="Center" Foreground="{StaticResource Accent}" Text="&#xE713;"/>
                     <TextBlock Text="{DynamicResource Ui.Settings}"/>
+                </DockPanel>
+            </Button>
+            <Button x:Name="UpdateItem" Style="{StaticResource FlyoutButton}" Click="RunUpdate" Visibility="Collapsed">
+                <DockPanel>
+                    <TextBlock FontFamily="Segoe MDL2 Assets" Width="29" FontSize="15" VerticalAlignment="Center" Foreground="{StaticResource Accent}" Text="&#xE896;"/>
+                    <TextBlock x:Name="UpdateText" Foreground="{StaticResource Accent}" FontWeight="SemiBold"/>
                 </DockPanel>
             </Button>
             <Border Height="1" Background="{StaticResource Line}" Margin="9,5,9,4"/>

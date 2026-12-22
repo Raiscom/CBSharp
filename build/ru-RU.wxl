@@ -2,18 +2,18 @@
 <WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl" Culture="ru-RU">
     <String Id="Language" Value="1049"/>
     <String Id="StartLanguage" Value="--default-ru"/>
-    <String Id="ProductName" Value="CB# — Быстрый буфер"/>
-    <String Id="Description" Value="Установка CB# для текущего пользователя"/>
-    <String Id="Downgrade" Value="Уже установлена более новая версия CB#."/>
+    <String Id="ProductName" Value="Clipboard# — Быстрый буфер"/>
+    <String Id="Description" Value="Установка Clipboard# для текущего пользователя"/>
+    <String Id="Downgrade" Value="Уже установлена более новая версия Clipboard#."/>
     <String Id="Windows" Value="Требуется 64-разрядная Windows 10 или 11."/>
     <String Id="Shortcut" Value="Быстрый доступ к командам и текстам"/>
-    <String Id="Header" Value="{\Title}Установка CB#  [ProductVersion]"/>
-    <String Id="Welcome" Value="Программа будет доступна в меню «Пуск» текущего пользователя. Если CB# уже работает, закройте его через значок в трее."/>
+    <String Id="Header" Value="{\Title}Установка Clipboard#  [ProductVersion]"/>
+    <String Id="Welcome" Value="Программа будет доступна в меню «Пуск» текущего пользователя. Если Clipboard# (CB#) уже работает, закройте его через значок в трее."/>
     <String Id="Install" Value="Установить"/>
     <String Id="Cancel" Value="Отмена"/>
     <String Id="Progress" Value="{\Title}Подождите, пожалуйста"/>
     <String Id="Success" Value="{\Title}Установка завершена"/>
-    <String Id="Usage" Value="Запустите CB# из меню «Пуск». Нажмите Alt + S в поле ввода для вставки. Чтобы сохранить текст, сначала выделите его."/>
+    <String Id="Usage" Value="Запустите Clipboard# из меню «Пуск». Нажмите Alt + S в поле ввода для вставки. Чтобы сохранить текст, сначала выделите его."/>
     <String Id="Done" Value="Готово"/>
     <String Id="FileInUse" Value="Некоторые файлы заняты. Закройте перечисленные программы и нажмите «Повторить». Для выхода из CB# используйте значок в трее."/>
     <String Id="Retry" Value="Повторить"/>

@@ -1,4 +1,4 @@
-CB# 0.6.0     •     Быстрая вставка для Windows x64
+Clipboard# (CB#) 0.8.5     •     Быстрая вставка для Windows x64
 
 English instructions are below. Click EN at the top of the editor.
 
@@ -28,7 +28,7 @@ Onest, Segoe UI и Mono. Изменения сохраняются сразу. �
 
 1. Если работает предыдущая версия, сохраните изменения и выберите «Выйти из CB#»
    через значок в трее. Распакуйте ZIP и запустите CBSharp.exe.
-   При использовании MSI запустите CB# из меню «Пуск».
+   При использовании MSI запустите Clipboard# из меню «Пуск».
 2. Поставьте курсор в нужное поле и нажмите Alt + S.
 3. Наведите на папку. Появится внешняя дуга с записями. Щелчок по записи
    вставит текст на место курсора или выделения. Команды не запускаются.
@@ -39,6 +39,8 @@ Onest, Segoe UI и Mono. Изменения сохраняются сразу. �
 Анимация учитывает настройку эффектов Windows.
 После выбора запись вставляется сразу. Нажимать Ctrl + V не нужно.
 Программа запускается в трее. Повторный запуск EXE открывает редактор.
+Чтобы CB# запускался после входа в Windows, отметьте в настройках
+«Запускать вместе с Windows» и нажмите «Сохранить».
 
 Если вы уже настроили свою горячую клавишу, она сохранится. Посмотреть
 её можно в трее и внизу редактора. При конфликте с другой программой
@@ -47,22 +49,24 @@ Onest, Segoe UI и Mono. Изменения сохраняются сразу. �
 
 КАК СОХРАНИТЬ ВЫДЕЛЕНИЕ
 
-Выделите фразу и нажмите Alt + S. В окне рядом с кругом выберите папку
-или впишите новую и нажмите Enter. По умолчанию название записи берётся
-из первой строки. Стрелками можно выбрать папку, Esc отменяет сохранение.
-Чтобы сразу заменить выделенный текст, нажмите на нужную запись в круге.
+Выделите фразу и нажмите Alt + S. Плюс в центре круга подсветится. Нажмите
+на него или Ctrl + S. В окне рядом с кругом выберите папку или впишите
+новую и нажмите Enter. По умолчанию название записи берётся из первой
+строки. Стрелками можно выбрать папку, Esc возвращает к кругу.
+Чтобы вставить запись вместо выделения, щёлкните по ней в круге.
 
-CB# запрашивает выделение через интерфейс доступности Windows. Если окно
-сохранения не появилось, нажмите плюс в центре круга. В некоторых программах
-понадобится Ctrl+C. Перед копированием CB# запросит подтверждение. Буфер
-Windows изменится и текст может попасть в историю. Не копируйте так пароли.
+CB# запрашивает выделение через интерфейс доступности Windows. Если
+плюс не подсвечен, нажмите на него для повторной попытки. В некоторых
+программах CB# сам нажмёт Ctrl+C, прочитает текст и вернёт в буфер прежний
+текст, картинку или файлы. Копия может остаться в истории Win+V. Не сохраняйте так пароли.
 Из распознанных полей пароля CB# выделение не считывает.
 
 PASS SAFE
 
 Нажмите замок в круге или откройте Pass Safe из трея. При первом входе
 придумайте отдельную длинную фразу от 12 символов или PIN из 6–12 цифр.
-Длинная фраза предпочтительнее. Для доступа нужен тот же профиль Windows.
+Длинная фраза предпочтительнее. Простые коды вроде 123456 не принимаются.
+Для доступа нужен тот же профиль Windows.
 Если забудете код, восстановить доступ через CB# нельзя.
 
 Вводите пароль в самом сейфе через «Добавить пароль». Уже выделенный текст
@@ -74,17 +78,31 @@ PASS SAFE
 Проверьте приложение или адрес сайта и нажмите на запись. CB# проверяет
 поле и фокус, но не проверяет домен. Если поле пароля не распознано,
 вставка заблокирована. Ввод из сейфа не задействует буфер Windows.
+Над списком видно, в какую программу и окно попадёт пароль.
+
+Если поле не распознано, нажмите значок копирования рядом с записью. Копия
+исключается из истории Win+V. Через 30 секунд, при блокировке Windows
+и при выходе из CB# буфер очищается, если вы не скопировали что-то другое.
+Карандаш открывает запись. Значок глаза показывает пароль.
 
 Обычные настройки CB# задают два независимых срока. После разблокировки
-сеанс по умолчанию длится 2 минуты. Его можно завершить досрочно нажатием
-на замок с таймером. При блокировке Windows сеанс завершается. Новые пароли
-по умолчанию удаляются через 15 минут. В каждой записи можно изменить срок
-или выбрать «Навсегда». Если программа закрыта, истёкшие записи удаляются
+сеанс закрывается через 2 минуты без действий в окне сейфа. Каждое нажатие
+клавиши или кнопки мыши в нём начинает отсчёт заново. Чтобы закрыть
+сейф сразу, нажмите на замок. Чтобы изменить время, нажмите на него
+рядом с замком. При блокировке Windows сеанс завершается. Новые пароли
+по умолчанию хранятся без срока. Срок удаления можно задать в настройках
+для всех новых записей или отдельно в каждой. Если программа закрыта, истёкшие записи удаляются
 при следующем запуске. Настройка срока для новых записей не меняет старые.
 
 После трёх ошибок вход блокируется на 5 секунд. Пауза удваивается с каждой
 новой ошибкой, максимум до 5 минут. Счётчик сохраняется при перезапуске.
 Правильный код обнуляет его. Вход во время паузы не расходует попытки.
+Перевод часов Windows во время работы CB# не меняет длину паузы.
+
+Код можно сменить через шестерёнку в открытом сейфе. Там же есть экспорт
+и импорт. Файл .cbvx открывается и в другом профиле Windows, его защищает
+только пароль, который вы зададите при экспорте. При импорте добавляются
+недостающие записи, существующие не меняются.
 
 По умолчанию удаление после ошибок выключено. Чтобы включить его, откройте
 шестерёнку в разблокированном сейфе, задайте от 5 до 100 ошибок подряд
@@ -93,6 +111,9 @@ PASS SAFE
 Обычные папки и код входа сохраняются.
 
 Файл Data\vault.cbv защищён Windows DPAPI для текущего пользователя.
+Рядом лежит копия vault.cbv.bak с тем же содержимым. Если основной файл
+повреждён или удалён, CB# восстановит его из копии. Чтобы начать заново
+с новым кодом, закройте CB# и удалите оба файла. Записи при этом пропадут.
 Названия и пароли зашифрованы с помощью AES-256-GCM. Ключ получается
 из введённого кода через PBKDF2-HMAC-SHA256 с 600 000 итераций и случайной
 солью. Сейф не входит в экспорт библиотеки. Таймеры и лимит ошибок действуют
@@ -119,10 +140,14 @@ F3 переключает виды. Тот же выбор есть в реда�
 
 Левая кнопка / цифра   Открыть папку или вставить запись
 Правая кнопка          Только скопировать выбранную запись
+Ctrl + щелчок или F4   Изменить текст записи прямо у круга
+Ctrl + S               Сохранить выделенный текст
 Стрелки и Enter        Выбрать и вставить
 Колёсико, PgUp, PgDn   Листать записи в открытой папке или основное меню
 Tab, Shift + Tab       Листать основные страницы
 Набор букв             Поиск по названию, тексту или папке
+                       Если совпадений нет, CB# проверит другую раскладку:
+                       «ghbdtn» найдёт «Приветствие». Буквы «е» и «ё» равны.
 Alt + цифра            Выбор при активном поиске
 Esc                    Сбросить поиск, закрыть ветку или меню
 F2                     Открыть редактор
@@ -144,11 +169,19 @@ Ctrl + N               Создать запись
 Нажмите «Сохранить» или Ctrl+S.
 
 Опция «В главном круге» переносит запись из папки на первый уровень.
+Если таких записей шесть или больше, они собираются в папку «Быстрые»,
+чтобы остальные папки не ушли на дальние страницы.
+Чтобы обновить запись, выделите новый текст, вызовите круг и нажмите на неё
+с клавишей Ctrl. Затем нажмите Enter. До этого прежний текст не меняется.
+Ваше название записи сохранится. Чтобы взять его из нового текста, нажмите
+«Назвать по тексту». Примеры получают новое название сами.
 Снимите отметку, чтобы вернуть запись в папку. Стрелки под списком
 или Alt+↑ и Alt+↓ меняют порядок записей при пустом поиске.
 
 Шестерёнка внизу слева открывает настройки. Здесь можно сменить сочетание
 клавиш, удалить неизменённые примеры, экспортировать или добавить записи.
+После удаления записи или примеров нажмите «Вернуть» в сообщении. Ctrl+Z вне
+текстового поля вернёт последнее удаление, пока CB# не закрыт.
 Крестик скрывает редактор. Для полного выхода выберите «Выйти из CB#» в меню
 значка CB#. Несохранённые изменения существуют только в памяти программы.
 
@@ -172,6 +205,17 @@ CB# сверяет активное окно и поле ввода. Если ц
 и многострочный текст в распознанных терминалах только копируются.
 Проверяйте текст перед ручной вставкой в терминал.
 
+ОБНОВЛЕНИЕ
+
+При запуске и раз в день CB# спрашивает у GitHub номер последней версии.
+О вас и ваших записях ничего не отправляется. GitHub видит IP-адрес, как
+при открытии любой страницы. Если есть новая версия, в меню значка CB#
+появится пункт «Обновить». После вашего согласия CB# скачает файл, сверит
+контрольную сумму и перезапустится. Папка Data не меняется.
+Если обновить не удалось, продолжит работать прежняя версия.
+Проверку можно выключить или запустить вручную в настройках.
+В версиях до 0.7.0 проверки нет, их нужно обновить вручную один раз.
+
 ХРАНЕНИЕ
 
 Программа не собирает историю буфера в фоне. По умолчанию CB# просит
@@ -186,10 +230,12 @@ Windows исключать свои копии из истории Win+V и об
 недавно удалённых записей. При повреждении основного файла CB# попробует
 восстановить резервную копию и сохранит исходник с расширением .damaged.
 
-Установщик MSI создаёт ярлык в меню «Пуск» текущего пользователя.
+Установщик MSI создаёт ярлык «Clipboard# — Быстрый буфер» в меню «Пуск» текущего пользователя.
 Папка установленной версии — %LOCALAPPDATA%\CBSharp
 Библиотека установленной версии — %LOCALAPPDATA%\CBSharp\Data\library.json
-Автозапуск не включается. Удаление через параметры Windows оставляет
+Автозапуск по умолчанию выключен. Перед удалением программы или переносом
+портативной папки снимите его в настройках. После переноса включите снова.
+Удаление через параметры Windows оставляет
 пользовательскую папку Data на месте.
 
 Для переноса карточек экспортируйте библиотеку в настройках старой версии.
@@ -204,7 +250,9 @@ Windows исключать свои копии из истории Win+V и об
 ENGLISH
 
 Extract the ZIP before starting CBSharp.exe, or run the English MSI
-and open CB# from your Start menu. The app runs in the notification area.
+and open Clipboard# from your Start menu. The app runs in the notification area.
+To launch it when you sign in, select Start with Windows in Settings and
+save. Turn it off before you uninstall CB# or move a portable copy.
 The left mouse button opens the editor. Right-click for the menu.
 The top right button in the editor switches between English and Russian.
 
@@ -212,12 +260,18 @@ Place the caret in the destination field. Press your shortcut (Alt+S
 by default), release the keys and hover over a folder. Click an entry once
 to insert it. You can also hold the left button on a folder and release
 it on an entry. Right-click an entry to copy only. CB# never presses Enter.
+Ctrl + click an entry, or press F4, to change its text beside the wheel. To
+replace it with new text, select the text, open the wheel, Ctrl + click the
+entry and press Enter. The old text stays until you save. Your own title is
+kept. Name after text replaces it. Built-in samples are renamed automatically.
 
-Select text first to open the save panel alongside the wheel. Choose a
-folder or type a new one and press Enter. Click a wheel entry to replace
-the selection without saving it. The plus button retries selection capture.
-Some apps may need Ctrl+C with your confirmation. This replaces the Windows
-clipboard and can leave a copy in its history. Avoid this for secrets.
+To save text, select it first and open the wheel. The plus in the center
+lights up. Click it or press Ctrl+S, then choose a folder or type a new one
+and press Enter. Click a wheel entry to replace the selection without saving
+it. If the plus is not lit, click it to retry selection capture.
+In some apps CB# presses Ctrl+C itself, reads the text and puts the previous
+text, picture or files back on the clipboard. A copy can stay in the Win+V history. Avoid this for
+secrets.
 
 PASS SAFE
 
@@ -232,11 +286,19 @@ of up to 512 characters. To fill a password, invoke the wheel from a
 recognized password field, open the lock and select an entry. Check the
 site or app yourself. CB# checks focus and field type. It cannot verify the domain.
 The vault fills the field directly without using the Windows clipboard.
+The window shows which program and window will receive the password.
 
-Settings lets you set the session duration (2 minutes by default) and the
-default lifetime for new entries (15 minutes). Each entry can have its own
-duration, including Forever. Expired entries are removed at the next launch
-if CB# is closed. Click the countdown to lock early. Locking Windows also
+If a field is not recognized, use the copy icon next to an entry. The copy
+is excluded from Win+V. It is cleared after 30 seconds, when Windows locks
+and when you quit CB#, unless you copied something else. The pencil opens
+an entry and the eye icon shows its password.
+
+Settings lets you set how long the vault stays open without activity in its
+window (2 minutes by default). Each key press or click there restarts the
+timer. Settings also has the default lifetime for new entries (Forever by
+default). Each entry can have its own duration. Expired entries are removed
+at the next launch if CB# is closed. Click the lock to close the vault early,
+or the time next to it to change how long it stays open. Locking Windows also
 ends the session.
 
 After three failed attempts a 5-second delay doubles up to 5 minutes.
@@ -247,17 +309,38 @@ Anyone with access to the login screen can trigger erasure. Your login code
 and ordinary folders are retained. The app cannot guarantee secure deletion
 from physical storage or old copies. The limits apply within the app.
 
+The gear also lets you change the code and export or import entries.
+A .cbvx file opens in any Windows profile. The password you set during
+export is its only protection. Import adds missing entries and leaves
+existing ones unchanged. Simple codes such as 123456 are not accepted.
+
 The vault uses Windows DPAPI for the current user and AES-256-GCM for names
 and passwords with PBKDF2-HMAC-SHA256 (600,000 iterations, random salt).
+Its copy, vault.cbv.bak, has the same content and is used if the vault file
+is damaged or missing. To start over with a new code, quit CB# and delete
+both files. This removes all vault entries.
 Data\vault.cbv is excluded from library exports. This experimental feature
 has not had an independent audit and cannot protect against local malware.
 Keep sensitive credentials in a trusted password manager.
 
+UPDATES
+
+At startup and once a day CB# asks GitHub for the latest version number.
+Nothing about you or your entries is sent. GitHub sees your IP address, as
+with any web page. If there is a newer version, Update appears in the menu of
+the CB# icon. After you agree, CB# downloads the file, verifies its checksum
+and restarts. The Data folder is not changed. If the update fails, the
+previous version keeps working. Settings lets you turn the check off or run
+it at any time. Versions before 0.7.0 must be updated by hand once.
+
 EDITOR AND STORAGE
 
 F3 switches Folders, Entries and Map. F2 opens the editor. Type to search.
+If nothing matches, search also tries the other keyboard layout (EN/RU).
 Use the mouse wheel to browse pages. Use Esc to return or dismiss.
 Add an entry with Ctrl+N, enter a title, folder and text, then press Ctrl+S.
+After deleting an entry, select Undo in the message. Ctrl+Z outside a text
+field also restores the last deletion until you quit CB#.
 Select On main wheel to keep an entry at the top level. Appearance changes
 the palette, font and language. Hover to preview a palette, click to save.
 Only unedited examples are translated. Dates and times are literal examples.

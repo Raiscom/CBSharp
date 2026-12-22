@@ -81,10 +81,11 @@ internal sealed record Library
     public DialFont Font { get; init; } = DialFont.Onest;
     public Shortcut Shortcut { get; init; } = Shortcut.Default;
     public string? RecentFolder { get; init; }
-    public long SecretLifetimeSeconds { get; init; } = 900;
+    public long SecretLifetimeSeconds { get; init; }
     public long VaultSessionSeconds { get; init; } = 120;
     public bool ExcludeFromHistory { get; init; } = true;
     public bool DirectInput { get; init; } = true;
+    public bool CheckUpdates { get; init; } = true;
     [JsonRequired] public List<Clip> Items { get; init; } = [];
 
     internal static Library Starter() => Samples.Create(UiLanguage.Russian);
@@ -94,8 +95,10 @@ internal sealed record Library
         if (Version != 1 || !Enum.IsDefined(Layout) || !Enum.IsDefined(Language) || !Enum.IsDefined(Palette)
             || (Palette == Palette.Custom && Custom == null) || !Enum.IsDefined(Font) || Shortcut?.IsValid != true
             || SecretLifetimeSeconds is < 0 or > VaultStore.MaxSeconds || VaultSessionSeconds is < 1 or > VaultStore.MaxSeconds
-            || Items == null || Items.Count > MaxClips)
-            throw new InvalidDataException(Ui.T("Неверная версия, настройки или превышен лимит карточек.", "Invalid version, preferences or entry count."));
+            || Items == null)
+            throw new InvalidDataException(Ui.T("Неверная версия или настройки библиотеки.", "Invalid library version or preferences."));
+        if (Items.Count > MaxClips)
+            throw new InvalidDataException(Ui.T("В библиотеке может быть до 10 000 записей. Удалите лишние.", "The library holds up to 10,000 entries. Delete some first."));
         Custom?.Validate();
         var ids = new HashSet<Guid>();
         foreach (Clip item in Items)
@@ -113,17 +116,24 @@ internal sealed record Library
     internal string NormalizeGroup(string group) =>
         Groups().Concat(BuiltIns).FirstOrDefault(s => Comparer.Equals(s, group.Trim())) ?? group.Trim();
 
+    // Try the other keyboard layout only when the query as typed finds nothing.
     internal List<Clip> Filter(string? group, bool pinned, string query)
     {
-        var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var found = Find(group, pinned, query);
+        return found.Count > 0 || string.IsNullOrWhiteSpace(query) ? found : Find(group, pinned, SearchText.SwapLayout(query));
+    }
+
+    private List<Clip> Find(string? group, bool pinned, string query)
+    {
+        var terms = SearchText.Fold(query).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         return Items.Where(item =>
             (!pinned || item.Pinned) &&
             (group == null || Comparer.Equals(group, item.Group)) &&
-            terms.All(t => item.Title.Contains(t, StringComparison.OrdinalIgnoreCase)
-                || item.Body.Contains(t, StringComparison.OrdinalIgnoreCase)
-                || item.Group.Contains(t, StringComparison.OrdinalIgnoreCase)))
+            terms.All(t => SearchText.Fold(item.Title).Contains(t, StringComparison.OrdinalIgnoreCase)
+                || SearchText.Fold(item.Body).Contains(t, StringComparison.OrdinalIgnoreCase)
+                || SearchText.Fold(item.Group).Contains(t, StringComparison.OrdinalIgnoreCase)))
             .OrderByDescending(item => item.Pinned)
-            .ThenByDescending(item => terms.Length > 0 && item.Title.StartsWith(terms[0], StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(item => terms.Length > 0 && SearchText.Fold(item.Title).StartsWith(terms[0], StringComparison.OrdinalIgnoreCase))
             .ToList();
     }
 
@@ -137,6 +147,15 @@ internal sealed record Library
     }
 
     internal Library Without(Guid id) => this with { Items = Items.Where(x => x.Id != id).ToList() };
+
+    // Indexes describe the list before the removal, in ascending order.
+    internal Library Restore(IEnumerable<(int Index, Clip Item)> removed)
+    {
+        var items = Items.ToList();
+        foreach (var (index, item) in removed)
+            if (items.All(x => x.Id != item.Id)) items.Insert(Math.Min(index, items.Count), item);
+        return this with { Items = items };
+    }
 
     internal Library Move(Clip item, Clip target)
     {

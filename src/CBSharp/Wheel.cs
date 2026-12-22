@@ -15,6 +15,21 @@ internal sealed partial class Wheel : FrameworkElement
     private ColorSet palette = ColorSet.Get(Palette.Iris);
     internal ColorSet Scheme => palette;
     internal bool ToolsEnabled { get; set; }
+    private string? prompt;
+    // Shown in the hub while an entry has to be chosen for new text.
+    internal string? Prompt
+    {
+        get => prompt;
+        set { if (prompt == value) return; prompt = value; drawings.Clear(); InvalidateVisual(); }
+    }
+    private bool selected;
+    // The wheel was opened with selected text that can be saved or put into an entry.
+    internal bool Selected
+    {
+        get => selected;
+        set { if (selected == value) return; selected = value; drawings.Clear(); InvalidateVisual(); }
+    }
+    internal void Reveal(Guid id) { Model.Reveal(id); drawings.Clear(); InvalidateVisual(); }
     private Lettering lettering = Lettering.All[0];
     private Brush White => palette.Text;
     private Brush Muted => palette.Subtle;
@@ -77,13 +92,14 @@ internal sealed partial class Wheel : FrameworkElement
     internal void Expand(int slot, bool animate = false)
     {
         if (!Model.Folder(slot)) return;
-        bool changed = Active != slot;
+        bool changed = Active != slot, switched = Model.Inside;
         Model.Expand(slot);
         // Hover, button down and button up can address the same folder.
         // Re-selecting it must not cancel an in-flight transition.
         if (changed)
         {
-            if (animate && !IsMap) branch.Start(Center, Center, .945, .38, 128);
+            // Going from one open folder to another must not look like a blink.
+            if (animate && !IsMap) branch.Start(Center, Center, switched ? .985 : .945, switched ? .85 : .38, switched ? 90 : 128);
             else branch.Stop();
         }
         InvalidateVisual();
@@ -131,7 +147,7 @@ internal sealed partial class Wheel : FrameworkElement
         if (r <= Inner)
         {
             if (Model.CurrentPages > 1 && dy > 9 && Math.Abs(dx) > 17) return dx < 0 ? Previous : Next;
-            if (ToolsEnabled && !Model.Inside && Query.Length == 0 && dy <= 10 && Math.Abs(dx) > 15)
+            if (ToolsEnabled && Prompt == null && !Model.Inside && Query.Length == 0 && dy <= 10 && Math.Abs(dx) > 15)
                 return dx < 0 ? CaptureSelection : Safe;
             return Model.Inside ? Back : Manage;
         }
@@ -293,19 +309,33 @@ internal sealed partial class Wheel : FrameworkElement
         if (Query.Length > 0)
         {
             Label(dc, Query, Center, Center - 10, 13, palette.CoreText, 89, true, 2);
-            Label(dc, $"{Page + 1} / {Pages}", Center, Center + 23, 12, palette.CoreSubtle, 50);
+            PageLabel(dc, Page, Pages);
         }
         else if (Item(Hot) is Clip preview)
         {
-            Label(dc, Summary(preview.Body), Center, Center, 12, palette.CoreText, 85, false, 4);
+            Label(dc, Summary(preview.Body), Center, Center - (ToolsEnabled ? 8 : 0), 12, palette.CoreText, 85, false, ToolsEnabled ? 3 : 4);
+            if (!ToolsEnabled) return;
+            if (Selected) Label(dc, T("Ctrl: замена", "Ctrl: replace"), Center, Center + 35, 10.5, palette.MapMarks[0], 76);
+            else
+            {
+                Glyph(dc, Center - 17, Center + 35, "edit", palette.CoreSubtle, .52);
+                Label(dc, "Ctrl", Center + 6, Center + 35, 10.5, palette.CoreSubtle, 34);
+            }
             return;
+        }
+        else if (Prompt != null && !Model.Inside)
+        {
+            Label(dc, Prompt, Center, Center - 14, 12, palette.CoreText, 87, true, 2);
+            Label(dc, T("Отмена", "Cancel"), Center, Center + 11, 11.5, highlight ? palette.HighlightText : palette.CoreSubtle, 87);
+            if (Model.CurrentPages > 1) PageLabel(dc, Model.CurrentPage, Model.CurrentPages);
         }
         else
         {
             int offset = Model.CurrentPages > 1 ? -11 : 0;
             if (ToolsEnabled && !Model.Inside)
             {
-                Glyph(dc, Center - 30, Center - 10 + offset, "plus", Hot == CaptureSelection ? palette.HighlightText : palette.CoreText, .86);
+                if (Selected) dc.DrawEllipse(Tint(palette.MapMarks[0], 60), null, new Point(Center - 30, Center - 10 + offset), 11, 11);
+                Glyph(dc, Center - 30, Center - 10 + offset, "plus", Hot == CaptureSelection ? palette.HighlightText : Selected ? palette.MapMarks[0] : palette.CoreText, .86);
                 Glyph(dc, Center + 30, Center - 10 + offset, "lock", Hot == Safe ? palette.HighlightText : palette.CoreText, .87);
             }
             Glyph(dc, Center, Center - 10 + offset, Model.Inside ? "back" : "edit", highlight ? palette.HighlightText : palette.CoreText, .94);
@@ -313,14 +343,19 @@ internal sealed partial class Wheel : FrameworkElement
                 Model.Inside ? T("Назад", "Back") : T("Редактор", "Editor");
             Label(dc, title, Center, Center + 12 + offset, 12, highlight || Hot is Safe or CaptureSelection ? palette.HighlightText : palette.CoreSubtle, 87, true);
             if (Model.CurrentPages > 1)
-                Label(dc, $"{Model.CurrentPage + 1} / {Model.CurrentPages}", Center, Center + 24, 11.5, palette.CoreSubtle, 50);
+                PageLabel(dc, Model.CurrentPage, Model.CurrentPages);
         }
         if (Model.CurrentPages > 1)
         {
-            Glyph(dc, Center - 30, Center + 24, "left", Hot == Previous ? palette.CoreText : palette.CoreSubtle, .72);
-            Glyph(dc, Center + 30, Center + 24, "right", Hot == Next ? palette.CoreText : palette.CoreSubtle, .72);
+            double side = Model.CurrentPages > 99 ? 41 : 30;
+            Glyph(dc, Center - side, Center + 24, "left", Hot == Previous ? palette.CoreText : palette.CoreSubtle, .72);
+            Glyph(dc, Center + side, Center + 24, "right", Hot == Next ? palette.CoreText : palette.CoreSubtle, .72);
         }
     }
+
+    // Up to 1,667 pages fit between the arrows.
+    private void PageLabel(DrawingContext dc, int page, int pages) =>
+        Label(dc, $"{page + 1} / {pages}", Center, Center + 24, pages > 999 ? 10.5 : 11.5, palette.CoreSubtle, pages > 99 ? 72 : 50);
 
     private static string Summary(string body) => (body.Length <= 160 ? body : body[..160] + "…").ReplaceLineEndings(" ↵ ").Replace('\t', ' ');
     private void FolderIcon(DrawingContext dc, double x, double y, double scale, Brush color, Brush digit, int number)

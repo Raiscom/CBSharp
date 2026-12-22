@@ -10,10 +10,12 @@ namespace CBSharp;
 internal static class SelectionReader
 {
     internal enum Status { Ready, Empty, Unavailable, Password, Changed, TooLong, Unsupported }
-    internal readonly record struct Result(Status State, string? Text = null, PasswordTarget? Field = null, bool Copied = false);
+    internal readonly record struct Result(Status State, string? Text = null, PasswordTarget? Field = null, bool Copied = false, bool Line = false);
 
     internal static Result Validate(string? text)
     {
+        // Selecting a whole paragraph usually adds a line break that is not part of the value.
+        text = text?.TrimEnd('\r', '\n');
         if (string.IsNullOrWhiteSpace(text)) return new(Status.Empty);
         if (text.Length > Clip.BodyLimit) return new(Status.TooLong);
         if (text.Contains('\0')) return new(Status.Unavailable);
@@ -23,11 +25,16 @@ internal static class SelectionReader
     // Only read the selected range of the foreground control. UIA can stall in
     // other apps, so keep its calls off the dispatcher and bound concurrent work.
     private static int reading;
-    internal static async Task<Result> CaptureAsync(PasteTarget target, Shortcut key, bool retry = false, bool explicitCopy = false)
+    internal static async Task<Result> CaptureAsync(PasteTarget target, Shortcut key, bool retry = false)
     {
         if (target.Window == IntPtr.Zero || target != PasteTarget.Capture()) return new(Status.Changed);
         if (target.IsPasswordEdit) return new(Status.Password, Field: new PasswordTarget(target, 0, []));
-        if (Interlocked.Exchange(ref reading, 1) != 0) return new(Status.Unavailable);
+        // The first request may still wait for a slow program.
+        for (int i = 0; Interlocked.Exchange(ref reading, 1) != 0; i++)
+        {
+            if (!retry || i == 60) return new(Status.Unavailable);
+            await Task.Delay(16);
+        }
         var task = Task.Run(() =>
         {
             try { return ReadRange(target); }
@@ -35,34 +42,49 @@ internal static class SelectionReader
         });
         if (await Task.WhenAny(task, Task.Delay(retry ? 1200 : 160)) != task) return new(Status.Unavailable);
         var result = await task;
-        if (target != PasteTarget.Capture()) return new(Status.Changed);
-        if (!explicitCopy || result.State != Status.Unsupported) return result;
-        // Never send Ctrl+C to a terminal. In other apps copy only when the
-        // focused element did not expose a selection pattern.
-        if (target.IsTerminal) return new(Status.Unavailable);
+        return target == PasteTarget.Capture() ? result : new(Status.Changed);
+    }
+
+    // Runs only when the user asks to save or use the selection of a program that did not expose it.
+    // Asking such a program again can take seconds in a long document, a copy is immediate.
+    // Password fields do not allow copying. The previous clipboard content is put back afterwards.
+    internal static async Task<Result> CopyAsync(PasteTarget target, Shortcut key, IntPtr owner, int limit)
+    {
+        if (!await target.WaitForFocus(control: true)) return new(Status.Changed);
+        if (target.IsPasswordEdit) return new(Status.Password);
+        // Ctrl+C interrupts the running command in a terminal.
+        if (target.IsTerminal) return await CaptureAsync(target, key, retry: true);
         for (int i = 0; i < 80 && PasteTarget.IsDown(key); i++) await Task.Delay(12);
-        if (PasteTarget.IsDown(key) || !await target.WaitForFocus()) return new(Status.Changed);
+        if (PasteTarget.IsDown(key) || !await target.WaitForFocus(control: true)) return new(Status.Changed);
+        if (await WindowsClipboard.SaveAsync(owner) is not { } saved) return new(Status.Unavailable);
+        if (PasteTarget.Capture() != target) return new(Status.Changed);
         uint before = WindowsClipboard.GetClipboardSequenceNumber();
         if (before == 0 || target.CopySelection() != PasteTarget.InputResult.Sent) return new(Status.Unavailable);
-        for (int i = 0; i < 35; i++)
+        uint last = before;
+        for (long start = Environment.TickCount64; Environment.TickCount64 - start < limit;)
         {
             await Task.Delay(16);
             if (PasteTarget.Capture() != target) return new(Status.Changed);
             var sequence = WindowsClipboard.GetClipboardSequenceNumber();
-            if (sequence == before) continue;
-            var owner = WindowsClipboard.GetClipboardOwner();
-            if (owner == IntPtr.Zero) continue;
-            GetWindowThreadProcessId(owner, out uint pid);
+            // Many programs fill the clipboard in several steps. Read it once it has settled.
+            if (sequence == before || sequence != last) { last = sequence; continue; }
+            var source = WindowsClipboard.GetClipboardOwner();
+            if (source == IntPtr.Zero) continue;
+            GetWindowThreadProcessId(source, out uint pid);
             if (!FreshCopy(before, sequence, pid, target.ProcessId)) return new(Status.Changed);
             try
             {
                 string text = Clipboard.GetText(TextDataFormat.UnicodeText);
-                if (owner != WindowsClipboard.GetClipboardOwner() || sequence != WindowsClipboard.GetClipboardSequenceNumber()
-                    || PasteTarget.Capture() != target) return new(Status.Changed);
-                return Validate(text) with { Copied = true };
+                if (PasteTarget.Capture() != target) return new(Status.Changed);
+                if (source != WindowsClipboard.GetClipboardOwner() || sequence != WindowsClipboard.GetClipboardSequenceNumber()) continue;
+                bool line = await WindowsClipboard.IsLineCopy(owner);
+                await WindowsClipboard.RestoreAsync(owner, saved, sequence);
+                return Validate(text) with { Copied = true, Line = line };
             }
             catch (ExternalException) { }
         }
+        // The copy arrived but could not be read.
+        if (last != before) await WindowsClipboard.RestoreAsync(owner, saved, last);
         return new(Status.Empty);
     }
 

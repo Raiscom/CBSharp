@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Microsoft.Win32;
 
 namespace CBSharp.Tests;
 
@@ -30,6 +31,13 @@ internal static partial class Program
             if (args is ["--protected-pad"]) return DirectInputChecks.Pad(true);
             if (args is ["--alt-s-input"]) return DirectInputChecks.Run(true);
             if (args is ["--hotkey-input"]) return DirectInputChecks.Run(altS: true, simulate: true);
+            if (args is ["--copy-input"]) return DirectInputChecks.Run(copying: true);
+            if (args is ["--flicker"]) return DirectInputChecks.Run(frames: true);
+            if (args is ["--backdrop"]) return DirectInputChecks.CopyPad(true);
+            if (args is ["--long-page"]) return DirectInputChecks.Run(browser: true, heavy: true);
+            if (args is ["--real-mouse"]) return DirectInputChecks.Run(browser: true);
+            if (args is ["--copy-picture"]) return DirectInputChecks.CopyPicture();
+            if (args is ["--copy-pad"]) return DirectInputChecks.CopyPad();
             if (args is ["--paste-pad"]) return DirectInputChecks.Pad();
             if (args is ["--package", var package]) return PackagedApp.Run(package);
             if (args is ["--vault"]) return TestVault();
@@ -38,6 +46,8 @@ internal static partial class Program
             var store = new LibraryStore(Path.Combine(output, "runs", Guid.NewGuid().ToString("N")));
             TestModel();
             TestFiles(store);
+            TestAutostart();
+            TestUpdates();
             TestRendering(store);
             Console.WriteLine($"Passed {total} checks");
             return 0;
@@ -67,6 +77,18 @@ internal static partial class Program
         Check(starter.Filter("фразы", false, "пРиВеТ ДЕНЬ").Count == 1, "Multiple terms, title and body, Cyrillic");
         Check(starter.Filter(null, false, "символы →").Count == 1, "Group and content search");
         Check(starter.Filter("Шаблоны", false, "приветствие").Count == 0, "Group isolation");
+        Check(SearchText.SwapLayout("Ghbdtn") == "привет" && SearchText.SwapLayout("пше ыефегы") == "git status" &&
+            SearchText.SwapLayout("123 → 💬") == "123 → 💬", "Convert a query between keyboard layouts");
+        Check(starter.Filter(null, false, "ghbdtn").Single() == starter.Items[1] &&
+            starter.Filter(null, false, "CGFCB<J").Single() == starter.Items[4], "Find Russian text typed on the English layout");
+        Check(Samples.Create(UiLanguage.English).Filter(null, false, "пкууештп").Single().Title == "Greeting",
+            "Find English text typed on the Russian layout");
+        Check(starter.Filter("Шаблоны", false, "ghbdtn").Count == 0, "Layout correction stays inside the selected folder");
+        var literal = new Clip(Guid.NewGuid(), "Опечатка", "ghbdtn", "Прочее");
+        Check(starter.Upsert(literal).Filter(null, false, "ghbdtn").Single() == literal, "Literal matches take precedence over layout correction");
+        var yo = new Clip(Guid.NewGuid(), "Отчёт", "Ещё раз", "Учёба");
+        Check(new[] { "отчет", "ОТЧЁТ", "еще", "ещё", "учеба", "jnx`n" }.All(q => starter.Upsert(yo).Filter(null, false, q).Contains(yo)),
+            "Treat Е and Ё as the same letter");
         Check(starter.NormalizeGroup(" фРаЗы  ") == "Фразы", "Consistent group names");
         var old = new Clip(Guid.NewGuid(), "Состояние Git", "git status --short --branch", "Команды", true, true);
         var own = old with { Id = Guid.NewGuid(), Example = false };
@@ -83,6 +105,10 @@ internal static partial class Program
         Check(library.Filter(null, true, "").Single() == clip, "Favorites");
         Check(library.Upsert(clip with { Body = "123" }).Items.Count == 10, "Edit retains ID");
         Check(library.Without(clip.Id).Items.SequenceEqual(starter.Items), "Delete and preserve order");
+        var fewer = library with { Items = [library.Items[1], ..library.Items.Skip(4)] };
+        Check(fewer.Restore([(0, library.Items[0]), (2, library.Items[2]), (3, library.Items[3])]).Items.SequenceEqual(library.Items), "Restore deleted entries to their places");
+        Check(library.Restore([(0, clip)]).Items.SequenceEqual(library.Items) && new Library().Restore([(7, clip)]).Items.Single() == clip,
+            "Restoring never duplicates an entry and tolerates a shorter list");
         Check(library.Move(clip, library.Items[2]) == library, "Fixed boundary between pinned and ordinary items");
         Check(library.Move(library.Items[2], library.Items[1]).Items[1] == library.Items[2], "Reorder");
         Check(starter.Merge(library).Items.Count == 10 && library.Merge(starter).Items.Count == 10, "Merge without duplicates");
@@ -155,6 +181,35 @@ internal static partial class Program
         Reject(() => store.Load(out _), "Do not overwrite two broken copies");
         Check(File.ReadAllText(store.FileName) == "invalid", "Files kept for manual recovery");
         store.Save(first);
+    }
+
+    // Uses a disposable key. The real Run key is never written by tests.
+    private static void TestAutostart()
+    {
+        string root = @"Software\CBSharp.Tests." + Guid.NewGuid().ToString("N");
+        const string approvedKey = @"\Explorer\StartupApproved\Run";
+        try
+        {
+            var first = new Autostart(@"C:\My Apps\CB\CBSharp.exe", root);
+            var other = new Autostart(@"D:\CBSharp.exe", root);
+            object? Entry() { using var run = Registry.CurrentUser.OpenSubKey(root + @"\Run"); return run?.GetValue("CBSharp"); }
+            Check(!first.Enabled && first.Set(false) && Entry() == null, "Autostart is off until it is requested");
+            Check(first.Set(true) && first.Enabled && (string)Entry()! == "\"C:\\My Apps\\CB\\CBSharp.exe\" --autostart", "Autostart entry quotes a path with spaces");
+            Check(!other.Enabled && other.Set(false) && first.Enabled, "Another copy does not remove the entry");
+            Check(other.Set(true) && other.Enabled && !first.Enabled, "The copy that was chosen last starts with Windows");
+            using (var approved = Registry.CurrentUser.CreateSubKey(root + approvedKey))
+            {
+                approved.SetValue("CBSharp", new byte[] { 3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8 });
+                Check(!other.Enabled, "Disabled in Task Manager shows as off");
+                Check(other.Set(true) && other.Enabled && approved.GetValue("CBSharp") == null, "Turn it back on from CB#");
+                approved.SetValue("CBSharp", new byte[] { 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+                Check(other.Enabled, "Enabled in Task Manager shows as on");
+            }
+            Check(other.Set(false) && !other.Enabled && Entry() == null, "Turning autostart off removes the entry");
+            var tooLong = new Autostart(@"C:\" + new string('x', 260) + ".exe", root);
+            Check(!tooLong.Set(true) && Entry() == null, "Report a path that Windows would not start");
+        }
+        finally { Registry.CurrentUser.DeleteSubKeyTree(root, false); }
     }
 
     private static void TestRendering(LibraryStore store)
@@ -248,6 +303,9 @@ internal static partial class Program
         Check(dial.Hot == 5, "Keyboard navigation rotates backwards");
         dial.Reset(library, "время");
         Check(dial.Used == 1 && dial.Hot == 0 && dial.Item(0) == library.Items[3], "Instant search in circle");
+        dial.Reset(library, "dhtvz");
+        Check(dial.Used == 1 && dial.Hot == 0 && dial.Item(0) == library.Items[3], "Circle search corrects the keyboard layout");
+        dial.Reset(library, "время");
         Render(circle, "Search");
         dial.Reset(library, "— no result —");
         Check(dial.Used == 0 && dial.Item(0) == null, "No stale results");
@@ -265,6 +323,24 @@ internal static partial class Program
         dial.Reset(new Library { Items = [library.Items[0] with { Pinned = true }, ..library.Items.Skip(1)] });
         Check(dial.Used == 4 && dial.Item(0)?.Id == library.Items[0].Id && dial.Model.Children(1) == 2, "Mix pinned and folders without duplicates");
         Render(circle, "Hybrid");
+        Library Pins(int count) => new() { Items = [..Enumerable.Range(1, count).Select(i => new Clip(Guid.NewGuid(), "Закреплённая " + i, "p" + i, "Фразы", true)),
+            ..Enumerable.Range(1, 8).Select(i => new Clip(Guid.NewGuid(), "Запись " + i, "f" + i, "Папка " + i))] };
+        dial.Reset(Pins(5));
+        Check(Enumerable.Range(0, 5).All(i => dial.Item(i)?.Pinned == true) && dial.Model.Folder(5), "Up to five pinned entries stay on the first page");
+        var crowded = Pins(300);
+        dial.Reset(crowded);
+        Check(Enumerable.Range(0, 6).All(dial.Model.Folder) && dial.Model.Node(0)!.Children.Count == 300, "Many pinned entries share a folder and do not push the others away");
+        Render(circle, "ManyPinned");
+        dial.Reveal(crowded.Items[100].Id);
+        Check(dial.Active == 0 && dial.Item(dial.Hot) == crowded.Items[100], "Reveal an entry inside a long folder");
+        dial.Reveal(crowded.Items[^1].Id);
+        Check(dial.Page == 1 && dial.Item(dial.Hot) == crowded.Items[^1], "Reveal an entry on another page");
+        dial.Reset(crowded with { Items = crowded.Items.Take(300).ToList() });
+        Check(dial.Item(0)?.Pinned == true, "Without folders pinned entries stay on the wheel");
+        dial.Reset(new Library { Items = Enumerable.Range(1, Library.MaxClips).Select(i => new Clip(Guid.NewGuid(), "Запись " + i, "f" + i, "Папка " + i)).ToList() });
+        dial.Turn(-1);
+        Check(dial.Pages == 1667 && dial.Used == 4, "Ten thousand folders remain reachable");
+        Render(circle, "ManyFolders");
         Render(window, "Editor");
         Click(window.AppearanceToggle);
         Render(window, "Appearance");
@@ -305,6 +381,7 @@ internal static partial class Program
         Render(window, "EditorEN");
         dial.Reset(window.Data with { Layout = MenuLayout.Map });
         Render(circle, "MapEN");
+        TestUpdateMenu(window, tray);
         Click(window.LanguageToggle);
         Check(window.Data.Language == UiLanguage.Russian && window.Data.Items.SequenceEqual(library.Items),
             "Language switch returns original samples and IDs");
@@ -332,12 +409,16 @@ internal static partial class Program
         Check(store.Load(out _).Items[1].Pinned, "Star persists");
         dial.Reset(window.Data);
         Check(dial.Item(0) == window.Data.Items[1], "Changes immediately reach circle");
+        window.Startup = new Autostart(root: @"Software\CBSharp.Tests.None");
         window.ShowPreferences();
         Check(window.StorageHint.Text == store.FileName, "Settings display the active library path");
         // Keep screenshots reproducible without publishing a developer's user profile path.
         window.StorageHint.Text = @"C:\CBSharp\Data\library.json";
         Render(window, "Settings");
         Check(window.Preferences.Visibility == Visibility.Visible && window.KeyField.Text == Shortcut.Default.ToString(), "Settings rendered offscreen");
+        double bottom = window.ImportButton.TranslatePoint(new Point(0, window.ImportButton.ActualHeight), window.Preferences).Y;
+        double edge = window.SaveSettingsButton.TranslatePoint(new Point(0, -12), window.Preferences).Y;
+        Check(bottom <= edge && window.ExportButton.ActualWidth > 0, "Import and export are visible without scrolling");
         var multi = new MainWindow(new Library { Items = many }, store);
         Click(multi.NewButton);
         Check(multi.EditView.Visibility == Visibility.Visible && multi.DeleteButton.Visibility == Visibility.Collapsed, "New card editor");

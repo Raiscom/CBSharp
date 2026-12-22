@@ -19,11 +19,23 @@ internal sealed class WheelWindow : Window
     internal Action<bool>? Manage { get; set; }
     internal Action<string>? Notify { get; set; }
     internal Func<MenuLayout, bool>? SwitchLayout { get; set; }
-    internal Func<Clip, bool>? SaveSelection { get; set; }
+    internal Func<Clip, string?>? SaveSelection { get; set; }
+    internal Func<Clip, string?>? UpdateEntry { get; set; }
     internal Action<PasswordTarget?, string?, bool>? SafeRequested { get; set; }
     private readonly StackPanel surface = new() { Orientation = Orientation.Horizontal, FocusVisualStyle = null };
+    // Room for a panel is part of the window from the start. Moving a transparent window later
+    // would show the wheel in the wrong place for a moment.
+    private const double PanelWidth = 376;
+    private readonly Border side = new() { Width = PanelWidth, FocusVisualStyle = null };
+    private bool lending; // The other program has the focus while it copies its selection.
     internal QuickSave? Quick { get; private set; }
+    internal QuickEdit? Edit { get; private set; }
+    private string? replacement; // Selected text that waits for an entry to update.
+    private (Guid Id, string Title, string Body)? draft;
+    private bool shortcutHeld; // Ctrl is still down from the shortcut that opened the wheel.
+    private bool editPress; // Ctrl was down when the button was pressed.
     private SelectionReader.Result selection;
+    internal Func<PasteTarget, Shortcut, IntPtr, int, Task<SelectionReader.Result>> Copy { get; init; } = SelectionReader.CopyAsync;
     private bool probing;
     private bool leading;
     internal Func<PasteTarget, IntPtr, Clip, bool, Library, Task<string?>> Insert { get; init; } = Insertion.Run;
@@ -34,13 +46,14 @@ internal sealed class WheelWindow : Window
     private Point? lastPointer;
     private int pressed = None, pending = None;
     private MouseButton? button;
+    internal OutsideWatch Outside { get; }
     private readonly DispatcherTimer hover = new(DispatcherPriority.Input);
     private System.Drawing.Point anchor;
 
     internal WheelWindow(Func<Library> load)
     {
         this.load = load;
-        Title = "CB# — Быстрый буфер";
+        Title = "Clipboard# — Быстрый буфер";
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;
@@ -50,6 +63,7 @@ internal sealed class WheelWindow : Window
         ShowInTaskbar = false;
         Width = Height = Wheel.Size;
         surface.Children.Add(Dial);
+        surface.Children.Add(side);
         Content = new Viewbox { Child = surface, Stretch = Stretch.Uniform, FocusVisualStyle = null };
         hover.Tick += (_, _) =>
         {
@@ -69,6 +83,7 @@ internal sealed class WheelWindow : Window
         Dial.MouseDown += (_, e) =>
         {
             if (e.ChangedButton is not (MouseButton.Left or MouseButton.Right)) return;
+            editPress = ControlHeld;
             BeginPress(Dial.Hit(e.GetPosition(Dial)), e.ChangedButton);
             if (pressed != None) Dial.CaptureMouse();
             e.Handled = true;
@@ -77,11 +92,11 @@ internal sealed class WheelWindow : Window
         Dial.MouseUp += async (_, e) =>
         {
             e.Handled = true;
-            await EndPress(Dial.Hit(e.GetPosition(Dial)), e.ChangedButton);
+            await EndPress(Dial.Hit(e.GetPosition(Dial)), e.ChangedButton, editPress || ControlHeld);
         };
         PreviewMouseWheel += (_, e) =>
         {
-            if (Quick?.IsMouseOver == true) return;
+            if (Quick?.IsMouseOver == true || Edit?.IsMouseOver == true) return;
             CancelPress();
             CancelHover();
             int slot = Dial.Hit(e.GetPosition(Dial));
@@ -95,14 +110,26 @@ internal sealed class WheelWindow : Window
         PreviewKeyDown += OnKey;
         PreviewTextInput += (_, e) =>
         {
-            if (Quick?.IsKeyboardFocusWithin == true) return;
+            if (Quick?.IsKeyboardFocusWithin == true || Edit?.IsKeyboardFocusWithin == true) return;
             if (string.IsNullOrEmpty(e.Text) || char.IsControl(e.Text[0]) || Dial.Query.Length >= 90) return;
             CancelHover();
             locked = false;
             Dial.Reset(load(), Dial.Query + e.Text);
             e.Handled = true;
         };
-        Deactivated += (_, _) => { if (!hiding && IsVisible) Dismiss(false); };
+        Outside = new OutsideWatch(this, () => Dismiss(false));
+        Deactivated += (_, _) => { if (!hiding && !lending && IsVisible) Dismiss(false); };
+    }
+
+    // Read the key itself. Key events do not arrive while the wheel has no focus.
+    private bool ControlHeld
+    {
+        get
+        {
+            bool down = (GetAsyncKeyState(0x11) & 0x8000) != 0;
+            shortcutHeld &= down;
+            return down && !shortcutHeld;
+        }
     }
 
     internal void BeginPress(int slot, MouseButton key)
@@ -115,7 +142,7 @@ internal sealed class WheelWindow : Window
             Dial.Expand(slot, true);
     }
 
-    internal async Task EndPress(int slot, MouseButton key)
+    internal async Task EndPress(int slot, MouseButton key, bool edit = false)
     {
         int down = pressed;
         bool sameButton = key == button;
@@ -123,7 +150,7 @@ internal sealed class WheelWindow : Window
         if (!sameButton || down == None || slot == None) return;
         bool draggedToEntry = key == MouseButton.Left && Dial.Model.Folder(down)
             && slot >= 10 && BranchOf(slot) == down && Dial.Item(slot) != null;
-        if (slot == down || draggedToEntry) await Choose(slot, key == MouseButton.Right);
+        if (slot == down || draggedToEntry) await Choose(slot, key == MouseButton.Right, edit);
     }
 
     private void CancelPress()
@@ -156,6 +183,7 @@ internal sealed class WheelWindow : Window
 
     internal void PointAt(Point p)
     {
+        _ = ControlHeld; // Notice when the shortcut is released.
         if (lastPointer != null && (lastPointer.Value - p).Length < .75) return;
         lastPointer = p;
         int slot = Dial.Hit(p);
@@ -207,23 +235,21 @@ internal sealed class WheelWindow : Window
 
     private async Task ReadExplicitly()
     {
-        if (!IsActive) return;
         if (Quick != null) { Quick.Filter.Focus(); return; }
+        if (selection.State == SelectionReader.Status.Ready && selection.Text != null && SaveSelection != null) { OpenQuick(); return; }
+        if (!IsActive) return;
         var target = destination;
         var key = load().Shortcut;
-        bool offerCopy = selection.State == SelectionReader.Status.Unsupported && !target.IsTerminal;
-        Dismiss();
         probing = true;
         try
         {
-            if (offerCopy && new ConfirmWindow(this,
-                Ui.T("Это приложение не передаёт выделение напрямую. Ctrl+C заменит содержимое буфера Windows. Текст может попасть в историю. Для паролей откройте Pass Safe и введите их вручную.",
-                    "This app does not expose selected text. Ctrl+C replaces the Windows clipboard and may leave the text in history. Enter passwords directly in Pass Safe."),
-                Ui.T("Копировать", "Copy")).ShowDialog() != true) return;
-            if (!await target.WaitForFocus()) return;
-            var result = await SelectionReader.CaptureAsync(target, key, retry: true, explicitCopy: offerCopy);
+            if (!await KeysReleased()) return;
+            bool final = selection.State is SelectionReader.Status.Password or SelectionReader.Status.TooLong;
+            var result = final ? selection : await Borrow(target, key, 900);
+            if (!IsVisible) return;
             if (result.State != SelectionReader.Status.Ready)
             {
+                Dismiss();
                 Notify?.Invoke(result.State switch
                 {
                     SelectionReader.Status.Password => Ui.T("Содержимое поля пароля не читается.", "Password fields are never read."),
@@ -232,7 +258,62 @@ internal sealed class WheelWindow : Window
                 });
                 return;
             }
-            if (PasteTarget.Capture() == target) Open(target, selected: result);
+            Select(result);
+            OpenQuick();
+        }
+        finally { probing = false; }
+    }
+
+    // The wheel stays on the screen and only lends the focus, so nothing blinks.
+    private async Task<SelectionReader.Result> Borrow(PasteTarget target, Shortcut key, int limit)
+    {
+        lending = true;
+        try
+        {
+            target.Restore();
+            var result = await Copy(target, key, new WindowInteropHelper(this).Handle, limit);
+            if (!IsVisible) return result;
+            // The user has moved to another program.
+            if (result.State == SelectionReader.Status.Changed && PasteTarget.Capture() != target) { Dismiss(false); return result; }
+            Activation.Take(this);
+            Dial.Focus();
+            return result;
+        }
+        finally { lending = false; }
+    }
+
+    private void Select(SelectionReader.Result selected)
+    {
+        selection = selected;
+        Dial.Selected = selected.State == SelectionReader.Status.Ready && selected.Text != null && SaveSelection != null;
+    }
+
+    // The keys of the shortcut must be up, or the other program would receive them.
+    private async Task<bool> KeysReleased()
+    {
+        while (IsVisible && (Keyboard.Modifiers != ModifierKeys.None || Keyboard.IsKeyDown(Key.S))) await Task.Delay(15);
+        return IsVisible;
+    }
+
+    // A program that does not expose its selection is asked for a copy before the entry opens.
+    private async Task EditAsync(Clip item)
+    {
+        if (replacement != null || Quick != null || Edit != null || destination.Window == IntPtr.Zero ||
+            selection.State is SelectionReader.Status.Ready or SelectionReader.Status.Password or SelectionReader.Status.TooLong)
+        {
+            OpenEdit(item);
+            return;
+        }
+        var target = destination;
+        probing = true;
+        try
+        {
+            // An empty answer is usually true, so do not keep the user waiting.
+            var result = await Borrow(target, load().Shortcut, selection.State == SelectionReader.Status.Empty ? 300 : 700);
+            if (!IsVisible) return;
+            bool usable = result.State == SelectionReader.Status.Ready && !result.Line;
+            Select(usable ? result : new(SelectionReader.Status.Empty));
+            OpenEdit(item);
         }
         finally { probing = false; }
     }
@@ -242,11 +323,30 @@ internal sealed class WheelWindow : Window
         if (Quick != null)
         {
             Quick.Finished -= FinishQuick;
-            surface.Children.Remove(Quick);
+            side.Child = null;
             Quick = null;
         }
-        leading = false;
-        selection = default;
+    }
+
+    private void Place(bool before)
+    {
+        if (leading == before) return;
+        leading = before;
+        surface.Children.Remove(side);
+        surface.Children.Insert(before ? 0 : 1, side);
+    }
+
+    // Selecting text is common, saving it is not. The panel opens only on request.
+    private void OpenQuick()
+    {
+        if (!IsVisible) return;
+        RemoveEdit(true);
+        StopReplacing();
+        AttachQuick(selection, leading);
+        Locate();
+        if (Quick == null) return;
+        Quick.UpdateLayout();
+        Quick.Filter.Focus();
     }
 
     internal void AttachQuick(SelectionReader.Result selected, bool before)
@@ -254,15 +354,78 @@ internal sealed class WheelWindow : Window
         RemoveQuick();
         selection = selected;
         if (selected.State != SelectionReader.Status.Ready || selected.Text == null || SaveSelection == null) return;
-        leading = before;
+        Place(before);
         Quick = new QuickSave(load(), selected.Text, SaveSelection) { VerticalAlignment = VerticalAlignment.Center };
-        surface.Children.Insert(leading ? 0 : 1, Quick);
+        side.Child = Quick;
         Quick.Finished += FinishQuick;
+    }
+
+    internal void OpenEdit(Clip item)
+    {
+        if (UpdateEntry == null || previewSelection != null) return;
+        if (selection.State == SelectionReader.Status.Ready) replacement ??= selection.Text;
+        RemoveQuick();
+        RemoveEdit(true);
+        bool restored = replacement == null && draft?.Id == item.Id;
+        string? note = replacement != null ? Ui.T("Подставлен выделенный текст. Прежний заменится после сохранения.", "Filled with the selected text. The old text is replaced when you save.")
+            : restored ? Ui.T("Возвращён текст, который вы не успели сохранить.", "Restored the text you had not saved.") : null;
+        Edit = new QuickEdit(item, UpdateEntry, restored ? draft!.Value.Title : null, restored ? draft!.Value.Body : replacement, note, replacement != null)
+        {
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Edit.Finished += FinishEdit;
+        side.Child = Edit;
+        Dial.Reveal(item.Id);
+        Locate();
+        Edit.UpdateLayout();
+        Edit.Begin();
+    }
+
+    private void RemoveEdit(bool keepDraft)
+    {
+        if (Edit == null) return;
+        if (!keepDraft && draft?.Id == Edit.Item.Id) draft = null;
+        else if (keepDraft && !Edit.Filled && Edit.Changed) draft = (Edit.Item.Id, Edit.TitleField.Text, Edit.BodyField.Text);
+        Edit.Finished -= FinishEdit;
+        side.Child = null;
+        Edit = null;
+    }
+
+    private void FinishEdit(QuickEdit.Choice choice)
+    {
+        var id = Edit!.Item.Id;
+        RemoveEdit(choice == QuickEdit.Choice.Close);
+        StopReplacing();
+        if (choice == QuickEdit.Choice.Saved)
+        {
+            // The new text may no longer match the search that found the entry.
+            Dial.Reset(load());
+            Dial.Reveal(id);
+        }
+        Locate();
+        Dial.Focus();
+        lastPointer = Mouse.GetPosition(Dial);
+    }
+
+    private void StopReplacing()
+    {
+        replacement = null;
+        Dial.Prompt = null;
     }
 
     private void FinishQuick(QuickSave.Choice choice)
     {
-        if (choice == QuickSave.Choice.Replace)
+        if (choice == QuickSave.Choice.Update)
+        {
+            replacement = selection.Text;
+            RemoveQuick();
+            Dial.Collapse();
+            Dial.Prompt = Ui.T("Какую запись обновить?", "Which entry to update?");
+            Locate();
+            Dial.Focus();
+            return;
+        }
+        if (choice == QuickSave.Choice.Cancel)
         {
             RemoveQuick();
             Locate();
@@ -286,24 +449,25 @@ internal sealed class WheelWindow : Window
     internal void Open(PasteTarget target = default, Action<Clip>? preview = null, SelectionReader.Result selected = default)
     {
         if (busy) return;
-        if (IsVisible) { Activate(); return; }
+        if (IsVisible) { Activation.Take(this); return; }
         destination = target;
         locked = false;
+        shortcutHeld = (GetAsyncKeyState(0x11) & 0x8000) != 0;
         previewSelection = preview;
         lastPointer = null;
         pressed = None;
         anchor = Forms.Cursor.Position;
         var area = Forms.Screen.FromPoint(anchor).WorkingArea;
-        AttachQuick(selected, anchor.X > area.Left + area.Width / 2);
-        Title = Ui.T("CB# — Быстрый буфер", "CB# — Quick paste");
+        Place(anchor.X > area.Left + area.Width / 2);
+        Select(selected);
+        Title = Ui.T("Clipboard# — Быстрый буфер", "Clipboard# — Quick paste");
         Dial.Reset(load());
         _ = new WindowInteropHelper(this).EnsureHandle();
         Locate();
         Dial.Reveal();
         Show();
-        if (!IsActive) Activate();
-        if (Quick != null) Quick.Filter.Focus();
-        else Dial.Focus();
+        Activation.Take(this);
+        Dial.Focus();
         lastPointer = Mouse.GetPosition(Dial);
     }
 
@@ -311,16 +475,21 @@ internal sealed class WheelWindow : Window
     {
         var bounds = Forms.Screen.FromPoint(anchor).WorkingArea;
         double scale = GetDpiForMonitor(MonitorFromPoint(anchor, 2), 0, out var raw, out _) == 0 ? raw / 96d : 1;
-        double extra = Quick?.Width ?? 0;
-        double fullWidth = Dial.Width + extra;
-        double ratio = Math.Min(1, Math.Min(bounds.Width / (fullWidth * scale), bounds.Height / (Dial.Height * scale)));
-        int w = Math.Min(bounds.Width, (int)Math.Round(fullWidth * scale * ratio));
+        double needed = Dial.Width + (side.Child == null ? 0 : PanelWidth);
+        double ratio = Math.Min(1, Math.Min(bounds.Width / (needed * scale), bounds.Height / (Dial.Height * scale)));
+        int w = (int)Math.Round((Dial.Width + PanelWidth) * scale * ratio);
         int h = Math.Min(bounds.Height, (int)Math.Round(Dial.Height * scale * ratio));
-        int x = Math.Clamp(anchor.X - (int)Math.Round((Dial.Width / 2 + (leading ? extra : 0)) * scale * ratio), bounds.Left, bounds.Right - w);
+        // The empty side is transparent and may reach past the edge. The wheel and an open panel may not.
+        int visible = Math.Min(bounds.Width, (int)Math.Round(needed * scale * ratio)), hidden = side.Child == null && leading ? w - visible : 0;
+        int before = (int)Math.Round((Dial.Width / 2 + (leading ? PanelWidth : 0)) * scale * ratio);
+        int x = Math.Clamp(anchor.X - before + hidden, bounds.Left, bounds.Right - visible) - hidden;
         int y = Math.Clamp(anchor.Y - h / 2, bounds.Top, bounds.Bottom - h);
         Width = w / scale;
         Height = h / scale;
-        SetWindowPos(new WindowInteropHelper(this).Handle, IntPtr.Zero, x, y, w, h, 0x0014);
+        var handle = new WindowInteropHelper(this).Handle;
+        // Leave the window alone if it is already there.
+        if (GetWindowRect(handle, out var now) && now.Left == x && now.Top == y && now.Right - x == w && now.Bottom - y == h) return;
+        SetWindowPos(handle, IntPtr.Zero, x, y, w, h, 0x0014);
     }
 
     internal void Dismiss(bool restore = true)
@@ -337,6 +506,10 @@ internal sealed class WheelWindow : Window
             bool active = IsActive;
             Hide();
             RemoveQuick();
+            RemoveEdit(true);
+            StopReplacing();
+            selection = default;
+            Dial.Selected = false;
             if (restore && active) target.Restore();
         }
         finally { hiding = false; }
@@ -364,10 +537,10 @@ internal sealed class WheelWindow : Window
         }
     }
 
-    internal async Task Choose(int slot, bool copyOnly = false)
+    internal async Task Choose(int slot, bool copyOnly = false, bool edit = false)
     {
         CancelHover();
-        if (busy || !IsVisible || slot == None) return;
+        if (busy || probing || !IsVisible || slot == None) return;
         if (slot == CaptureSelection) { if (!copyOnly) await ReadExplicitly(); return; }
         if (slot == Safe)
         {
@@ -385,6 +558,7 @@ internal sealed class WheelWindow : Window
             if (!Dial.Model.Inside) locked = false;
             return;
         }
+        if (slot == MenuModel.Manage && replacement != null && Edit == null) { StopReplacing(); return; }
         if (slot is MenuModel.Manage or Add)
         {
             Dismiss(false);
@@ -404,6 +578,7 @@ internal sealed class WheelWindow : Window
             previewSelection(item);
             return;
         }
+        if (!copyOnly && UpdateEntry != null && (edit || replacement != null || Edit != null)) { await EditAsync(item); return; }
         var target = IsActive ? destination : default;
         busy = true;
         try
@@ -417,8 +592,10 @@ internal sealed class WheelWindow : Window
 
     private async void OnKey(object sender, KeyEventArgs e)
     {
-        if (Quick?.IsKeyboardFocusWithin == true && e.Key != Key.F3) return;
+        if (Edit?.IsKeyboardFocusWithin == true || (Quick?.IsKeyboardFocusWithin == true && e.Key != Key.F3)) return;
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+        // A held modifier repeats and must not cancel the click made with it.
+        if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt) return;
         e.Handled = true;
         CancelPress();
         CancelHover();
@@ -444,6 +621,14 @@ internal sealed class WheelWindow : Window
             if (!Dial.Model.Inside) locked = false;
         }
         else if (key == Key.F3 && !e.IsRepeat) CycleLayout();
+        else if (key == Key.S && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            if (!e.IsRepeat && !probing) await ReadExplicitly();
+        }
+        else if (key == Key.F4 && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            if (Dial.Item(Dial.Hot) is Clip chosen && !probing) await EditAsync(chosen);
+        }
         else if (key == Key.F2 || (key == Key.N && Keyboard.Modifiers == ModifierKeys.Control))
         {
             Dismiss(false);
@@ -467,6 +652,9 @@ internal sealed class WheelWindow : Window
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)] private struct Bounds { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Bounds bounds);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(System.Drawing.Point point, uint flags);
     [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
