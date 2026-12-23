@@ -22,11 +22,14 @@ internal sealed class LibraryStore(string folder)
     internal static bool IsFileError(Exception ex) =>
         ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or NotSupportedException;
 
+    // Nothing has been saved yet, so this is the first start for this user.
+    internal bool IsNew => !File.Exists(FileName) && !File.Exists(Backup);
+
     internal Library Load(out string? warning, UiLanguage firstLanguage = UiLanguage.Russian)
     {
         warning = null;
         Directory.CreateDirectory(Folder);
-        if (!File.Exists(FileName) && !File.Exists(Backup))
+        if (IsNew)
         {
             var starter = Samples.Create(firstLanguage);
             Save(starter);

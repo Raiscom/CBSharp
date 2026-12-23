@@ -13,8 +13,8 @@
     <String Id="Cancel" Value="Отмена"/>
     <String Id="Progress" Value="{\Title}Подождите, пожалуйста"/>
     <String Id="Success" Value="{\Title}Установка завершена"/>
-    <String Id="Usage" Value="Запустите Clipboard# из меню «Пуск». Нажмите Alt + S в поле ввода для вставки. Чтобы сохранить текст, сначала выделите его."/>
-    <String Id="Done" Value="Готово"/>
+    <String Id="Usage" Value="Программа покажет, с чего начать. Потом её можно открывать через меню «Пуск», а круг — сочетанием Alt + S в любом поле ввода."/>
+    <String Id="OpenApp" Value="Открыть Clipboard#"/>
     <String Id="FileInUse" Value="Некоторые файлы заняты. Закройте перечисленные программы и нажмите «Повторить». Для выхода из CB# используйте значок в трее."/>
     <String Id="Retry" Value="Повторить"/>
     <String Id="Ignore" Value="Пропустить"/>

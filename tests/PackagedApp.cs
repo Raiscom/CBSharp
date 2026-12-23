@@ -94,6 +94,7 @@ internal static class PackagedApp
                 app.WaitForExit(2500);
             }
             finally { StopTestChild(app); }
+            CheckFirstStart(id, file, desktop);
         }
         finally
         {
@@ -101,6 +102,63 @@ internal static class PackagedApp
             File.Delete(file); // Only the test copy in the newly created GUID directory.
         }
         return 0;
+    }
+
+    // A new user gets the welcome page, an existing one gets the list of changes once after an update.
+    private static void CheckFirstStart(string id, string source, IntPtr desktop)
+    {
+        string dir = Path.Combine(Path.GetDirectoryName(source)!, "first"), file = Path.Combine(dir, "CBSharp.exe"), data = Path.Combine(dir, "Data", "library.json");
+        Directory.CreateDirectory(dir);
+        File.Copy(source, file);
+        bool Guide(Process app, out IntPtr wheel)
+        {
+            bool guide = false;
+            IntPtr found = IntPtr.Zero;
+            EnumDesktopWindows(desktop, (hwnd, _) =>
+            {
+                GetWindowThreadProcessId(hwnd, out int pid);
+                if (pid != app.Id) return true;
+                var title = new StringBuilder(160);
+                GetWindowText(hwnd, title, 160);
+                if (title.ToString().Contains("Быстрый буфер")) found = hwnd;
+                if (title.ToString().Contains("Как пользоваться") && IsWindowVisible(hwnd)) guide = true;
+                return true;
+            }, 0);
+            wheel = found;
+            return guide;
+        }
+        void Launch(bool expected, string message, string? argument)
+        {
+            using var app = Start(id, file, dir, argument);
+            try
+            {
+                IntPtr wheel = IntPtr.Zero;
+                if (expected) WaitFor(() => Guide(app, out wheel), message, 20000);
+                else
+                {
+                    var timer = Stopwatch.StartNew();
+                    while (wheel == IntPtr.Zero && timer.ElapsedMilliseconds < 20000) { Guide(app, out wheel); Thread.Sleep(100); }
+                    Thread.Sleep(1200);
+                    Check(wheel != IntPtr.Zero && !Guide(app, out _), message);
+                }
+                Send(app, wheel, 0x0012);
+                app.WaitForExit(4000);
+            }
+            finally { StopTestChild(app); }
+        }
+        try
+        {
+            Launch(true, "The first start opens the welcome page", "--default-ru");
+            string version = Updater.Current.ToString();
+            Check(LibraryStore.Read(data).SeenVersion == version, "The welcome page is remembered");
+            Launch(false, "The next start is quiet", "--default-ru");
+            var store = new LibraryStore(Path.Combine(dir, "Data"));
+            store.Save(store.Load(out _) with { SeenVersion = "0.9.0" });
+            Launch(false, "Nothing opens while signing in to Windows", Autostart.Argument);
+            Launch(true, "The first start after an update shows what is new", "--default-ru");
+            Launch(false, "It is shown once", "--default-ru");
+        }
+        finally { File.Delete(file); }
     }
 
     private static void Check(bool success, string message)

@@ -70,6 +70,11 @@ public partial class MainWindow : Window
         if (library.PostponedUpdate != version.ToString()) Commit(library with { PostponedUpdate = version.ToString() });
     }
 
+    internal void MarkVersionSeen()
+    {
+        if (library.SeenVersion != Updater.Current.ToString()) Commit(library with { SeenVersion = Updater.Current.ToString() });
+    }
+
     // Both return the reason if the entry was not saved.
     internal string? SaveSelection(Clip item)
     {

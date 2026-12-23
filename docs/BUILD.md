@@ -14,8 +14,8 @@
 ```powershell
 dotnet run --project .\tests\CBSharp.Tests.csproj -c Release
 dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll --isolated-windows
-dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll --package .\dist\CBSharp-0.9.0-portable-win-x64\CBSharp.exe
-.\artifacts\tools\wix.exe msi validate .\dist\CBSharp-0.9.0-setup-win-x64.msi
+dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll --package .\dist\CBSharp-0.9.1-portable-win-x64\CBSharp.exe
+.\artifacts\tools\wix.exe msi validate .\dist\CBSharp-0.9.1-setup-win-x64.msi
 ```
 
 - Первый набор проверяет модель, сохранение, импорт, восстановление из копии и интерфейс WPF. Тестовые библиотеки и изображения создаются в `artifacts`.
@@ -32,6 +32,8 @@ dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll --package .\dist\CB
 Вариант `--real-mouse` проходит весь путь замены в отдельном окне Microsoft Edge: настоящий Ctrl + щелчок, Enter и вставка новой записи. Примерно на 20 секунд он занимает мышь, клавиатуру и буфер.
 
 Вариант `--long-page` десять раз подряд заменяет запись через Ctrl + щелчок на очень длинной странице, в том числе с долго зажатым Ctrl.
+
+Вариант `--selection-hint` проверяет в Edge, что подсказка про Ctrl появляется только при выделенном тексте. Мышью он не двигает.
 
 Вариант `--flicker` записывает кадры круга поверх однотонного тестового окна и проверяет, что он не мигает и не прыгает. Запись остаётся в памяти теста.
 
@@ -64,10 +66,11 @@ dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll --safe-input
 
 CB# берёт обновления из последнего выпуска в репозитории `Raiscom/CBSharp`. Адрес задан в `src\CBSharp\Updater.cs`. Репозиторий должен быть публичным.
 
-1. Увеличь `Version` в `src\CBSharp\CBSharp.csproj` и `app.manifest`, номер в первой строке `README.txt` и запусти `.\build\Release.ps1`. С прежним номером Windows не заменит установленную версию.
-2. Создай на GitHub выпуск с тегом вида `v0.9.0`. Номер должен совпадать с версией программы.
-3. Приложи ZIP и оба MSI из `dist`, не меняя имён. CB# ищет файлы по ним.
-4. Опубликуй выпуск как обычный. Черновики и предварительные версии CB# пропускает.
+1. Добавь новую версию в начало списка в `src\CBSharp\Changes.cs`, на русском и английском. Его пользователь увидит после обновления.
+2. Увеличь `Version` в `src\CBSharp\CBSharp.csproj` и `app.manifest`, номер в первой строке `README.txt` и запусти `.\build\Release.ps1`. С прежним номером Windows не заменит установленную версию.
+3. Создай на GitHub выпуск с тегом вида `v0.9.1`. Номер должен совпадать с версией программы. В описании сделай заголовки `### Что нового` и `### What's new` со списком через дефис: эти пункты CB# покажет в окне обновления до загрузки.
+4. Приложи ZIP и оба MSI из `dist`, не меняя имён. CB# ищет файлы по ним.
+5. Опубликуй выпуск как обычный. Черновики и предварительные версии CB# пропускает.
 
 Страницы инструкции «Как пользоваться» рисует сама программа теми же элементами, что и круг. Картинки обновляются вместе с ним, отдельных файлов у них нет. Тексты лежат в `src\CBSharp\HelpWindow.xaml.cs`.
 

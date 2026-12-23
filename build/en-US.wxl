@@ -13,8 +13,8 @@
     <String Id="Cancel" Value="Cancel"/>
     <String Id="Progress" Value="{\Title}Please wait"/>
     <String Id="Success" Value="{\Title}Installation complete"/>
-    <String Id="Usage" Value="Open Clipboard# from your Start menu. Press Alt + S in a text field to paste. To save text, select it first."/>
-    <String Id="Done" Value="Done"/>
+    <String Id="Usage" Value="The program shows you how to begin. Later, open it from the Start menu, and open the wheel with Alt + S in any text field."/>
+    <String Id="OpenApp" Value="Open Clipboard#"/>
     <String Id="FileInUse" Value="Some files are in use. Close the listed applications and click Retry. To quit CB#, right-click its icon in the notification area."/>
     <String Id="Retry" Value="Retry"/>
     <String Id="Ignore" Value="Ignore"/>

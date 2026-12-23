@@ -25,6 +25,8 @@ internal partial class UpdateWindow : Window
         NewVersion.Text = release.Version.ToString();
         PageText.Text = release.Page.Host + release.Page.AbsolutePath;
         PageButton.ToolTip = Ui.T("Открыть этот выпуск на GitHub", "Open this release on GitHub");
+        foreach (string line in release.Notes) NewsLines.Children.Add(HelpWindow.Bullet(line, 13));
+        News.Visibility = release.Notes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         // The corner next to the clock does not cover the text the user is working on.
         SizeChanged += (_, _) =>
         {

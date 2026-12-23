@@ -105,6 +105,43 @@ internal partial class HelpWindow
         return new Border { Width = width, Height = 42, CornerRadius = new CornerRadius(7), Background = new SolidColorBrush(Color.FromRgb(0xF5, 0xF5, 0xF8)), Padding = new Thickness(10, 0, 10, 0), Child = row };
     }
 
+    private UIElement DrawWelcome()
+    {
+        var stage = Stage();
+        const double x = 168, y = 236, scale = .76;
+        PutBadge(stage, 1, 34, 45);
+        Put(stage, Keys(ShortcutKeys), 56, 28);
+        var wheel = PutWheel(stage, Example(MenuLayout.Direct), x, y, scale);
+        wheel.Select(1);
+        var spot = On(x, y, scale, Wheel.Polar(wheel.RootAngle(1), 111));
+        PutPointer(stage, new Point(spot.X + 12, spot.Y + 14));
+        PutBadge(stage, 2, spot.X + 34, spot.Y - 30);
+        PutTray(stage, 372, true);
+        PutBadge(stage, 3, 392, 271);
+        PutPointer(stage, new Point(520, 274));
+        return stage;
+    }
+
+    // The real menu, taken out of a window that is never shown.
+    private void PutTray(Canvas stage, double x, bool help)
+    {
+        var source = new TrayPanel(editor);
+        if (help) source.HelpItem.Background = new SolidColorBrush(Color.FromRgb(0x4A, 0x3F, 0x6B));
+        var menu = (FrameworkElement)source.Content;
+        source.Content = null;
+        source.Close();
+        KeyboardNavigation.SetTabNavigation(menu, KeyboardNavigationMode.None);
+        menu.Width = 302;
+        var host = new Viewbox { Width = 224, Child = new ContentControl { Content = menu, FontSize = 13, Focusable = false } };
+        Canvas.SetBottom(host, 50);
+        Canvas.SetLeft(host, x + 18);
+        stage.Children.Add(host);
+        Put(stage, new Border { Width = 290, Height = 40, CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Color.FromRgb(0x2C, 0x2C, 0x36)) }, x, 332);
+        Put(stage, new TextBlock { Text = "\uE70E", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 12, Foreground = (Brush)FindResource("Mute") }, x + 172, 347);
+        Put(stage, new Image { Width = 22, Height = 22, Source = (ImageSource)new ImageSourceConverter().ConvertFromString("pack://application:,,,/CBSharp;component/Assets/Mark.png")! }, x + 200, 341);
+        Put(stage, Words("12:30", 13), x + 242, 343);
+    }
+
     private UIElement DrawInsert()
     {
         var stage = Stage();
@@ -133,7 +170,7 @@ internal partial class HelpWindow
         Put(stage, Field(Ui.T("Перезвоню после обеда", "I will call you after lunch"), 262, true), 48, 10);
         var wheel = PutWheel(stage, Example(), x, y, scale);
         wheel.Selected = true;
-        wheel.Replacing = Wheel.Offer.Selected;
+        wheel.Replacing = true;
         wheel.Select(CaptureSelection);
         var plus = On(x, y, scale, new Point(Wheel.Center - 30, Wheel.Center - 10));
         PutPointer(stage, new Point(plus.X + 2, plus.Y + 2));
@@ -150,7 +187,7 @@ internal partial class HelpWindow
         var library = Example();
         var wheel = PutWheel(stage, library, x, y, scale);
         wheel.Selected = true;
-        wheel.Replacing = Wheel.Offer.Selected;
+        wheel.Replacing = true;
         wheel.Expand(1);
         wheel.Select(Leaf(1, 0));
         var leaf = On(x, y, scale, Wheel.Polar(wheel.ChildAngle(0), 226));
@@ -243,22 +280,7 @@ internal partial class HelpWindow
     private UIElement DrawTray()
     {
         var stage = Stage();
-        // The real menu, taken out of a window that is never shown.
-        var source = new TrayPanel(editor);
-        var menu = (FrameworkElement)source.Content;
-        source.Content = null;
-        source.Close();
-        KeyboardNavigation.SetTabNavigation(menu, KeyboardNavigationMode.None);
-        menu.Width = 302;
-        var host = new Viewbox { Width = 224, Child = new ContentControl { Content = menu, FontSize = 13, Focusable = false } };
-        Canvas.SetBottom(host, 50);
-        Canvas.SetLeft(host, 34);
-        stage.Children.Add(host);
-
-        Put(stage, new Border { Width = 300, Height = 40, CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Color.FromRgb(0x2C, 0x2C, 0x36)) }, 16, 332);
-        Put(stage, new TextBlock { Text = "\uE70E", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 12, Foreground = (Brush)FindResource("Mute") }, 188, 347);
-        Put(stage, new Image { Width = 22, Height = 22, Source = (ImageSource)new ImageSourceConverter().ConvertFromString("pack://application:,,,/CBSharp;component/Assets/Mark.png")! }, 216, 341);
-        Put(stage, Words("12:30", 13), 262, 343);
+        PutTray(stage, 16, false);
         PutPointer(stage, new Point(230, 354));
         PutBadge(stage, 1, 208, 336);
         PutBadge(stage, 2, 36, 32);

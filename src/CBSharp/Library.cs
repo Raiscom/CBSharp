@@ -89,6 +89,9 @@ internal sealed record Library
     // The version the user has postponed. It is still offered in the menu, but no window opens by itself.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PostponedUpdate { get; init; }
+    // The version whose list of changes was shown last.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SeenVersion { get; init; }
     [JsonRequired] public List<Clip> Items { get; init; } = [];
 
     internal static Library Starter() => Samples.Create(UiLanguage.Russian);

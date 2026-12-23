@@ -68,6 +68,7 @@ public partial class App : Application
         }
 
         var store = new LibraryStore(folder);
+        bool newcomer = store.IsNew;
         Library library;
         string? warning;
         bool english = Array.Exists(e.Args, a => a == "--default-en") ||
@@ -99,7 +100,7 @@ public partial class App : Application
             SaveSelection = panel.SaveSelection,
             UpdateEntry = panel.UpdateEntry,
             SafeRequested = OpenSafe,
-            HelpRequested = ShowHelp
+            HelpRequested = () => ShowHelp()
         };
         wheel.Dial.ToolsEnabled = true;
         panel.ShowPreview = () => wheel.Open(preview: panel.PreviewEntry);
@@ -133,7 +134,7 @@ public partial class App : Application
         };
         panel.Updates = updates;
         panel.UpdateRequested = RunUpdate;
-        panel.HelpRequested = ShowHelp;
+        panel.HelpRequested = () => ShowHelp();
         updates.Changed += () => { panel.RefreshUpdates(); trayMenu?.Refresh(); };
         updateTimer.Tick += UpdateTick;
         updateTimer.Start();
@@ -148,15 +149,20 @@ public partial class App : Application
         // the global hotkey can open the wheel for live insertion.
         listener = ThreadPool.RegisterWaitForSingleObject(wake, (_, _) =>
             Dispatcher.InvokeAsync(panel.Open), null, Timeout.Infinite, false);
+        // A new user sees how to begin, others see once what an update has changed. Never while signing in to Windows.
+        if (!autostart && (newcomer || library.SeenVersion != Updater.Current.ToString()))
+        {
+            ShowHelp(newcomer ? HelpWindow.Welcome : null, news: !newcomer);
+            panel.MarkVersionSeen();
+        }
         if (warning != null || hotkey.Active == null)
         {
             panel.OpenPreferences();
             panel.Report(warning ?? Ui.T("Сочетание занято. Выберите другую горячую клавишу.", "Shortcut in use. Choose another keyboard shortcut."));
         }
-        else if (finished != null)
-            wheel.Notify(finished == Updater.DoneArgument ? Ui.T($"Установлена версия {Version}.", $"Version {Version} installed.")
-                : Ui.T("Обновить не удалось. Работает прежняя версия.", "Update failed. The previous version is running."));
-        else if (!autostart)
+        else if (finished == Updater.FailedArgument)
+            wheel.Notify(Ui.T("Обновить не удалось. Работает прежняя версия.", "Update failed. The previous version is running."));
+        else if (!autostart && help == null)
         {
             wheel.Notify(Ui.T($"Нажмите {hotkey.Active} для вставки. Инструкция с картинками: правый щелчок по значку, «Как пользоваться».",
                 $"Press {hotkey.Active} to insert. For a guide with pictures, right-click the icon and select How to use."));
@@ -218,7 +224,7 @@ public partial class App : Application
         }
     }
 
-    private void ShowHelp()
+    private void ShowHelp(int? page = null, bool news = false)
     {
         if (panel == null) return;
         if (help == null)
@@ -227,6 +233,8 @@ public partial class App : Application
             help.Closed += (_, _) => help = null;
             help.Show();
         }
+        if (news) help.Show(help.WhatsNew);
+        else if (page is int index) help.Show(index);
         if (help.WindowState == WindowState.Minimized) help.WindowState = WindowState.Normal;
         Activation.Take(help);
     }

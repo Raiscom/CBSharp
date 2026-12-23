@@ -52,6 +52,9 @@ internal readonly record struct PasteTarget(IntPtr Window, IntPtr Focus, uint Pr
     internal bool IsTerminal => ClassName(Window) is "ConsoleWindowClass" or "CASCADIA_HOSTING_WINDOW_CLASS"
         or "PuTTY" or "mintty" or "VirtualConsoleClass" or "ConEmu" or "WezTermGui";
 
+    // Chrome, Edge, Firefox and programs built on Chromium, such as Claude or Discord.
+    internal bool IsBrowser => ClassName(Window) is var name && (name.StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal) || name == "MozillaWindowClass");
+
     internal bool IsPasswordEdit
     {
         get

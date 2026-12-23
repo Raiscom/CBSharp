@@ -56,7 +56,7 @@ internal static class DirectInputChecks
         return (protectedField ? masked.Password == Example : field.Text == "[" + Greeting.Body + "]") ? 0 : 1;
     }
 
-    internal static int Run(bool altS = false, bool protectedField = false, bool simulate = false, bool copying = false, bool browser = false, bool frames = false, bool heavy = false)
+    internal static int Run(bool altS = false, bool protectedField = false, bool simulate = false, bool copying = false, bool browser = false, bool frames = false, bool heavy = false, bool hint = false)
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         int result = 1;
@@ -66,7 +66,7 @@ internal static class DirectInputChecks
             {
                 app.Resources = new ResourceDictionary { Source = new Uri("/CBSharp;component/Theme.xaml", UriKind.Relative) };
                 Ui.Apply(UiLanguage.Russian);
-                await (frames ? CheckFrames() : browser ? CheckBrowser(heavy) : copying ? CheckCopy() : CheckSelection(altS, protectedField, simulate));
+                await (frames ? CheckFrames() : browser ? CheckBrowser(heavy, hint) : copying ? CheckCopy() : CheckSelection(altS, protectedField, simulate));
                 result = 0;
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); }
@@ -247,7 +247,7 @@ internal static class DirectInputChecks
 
     // The whole path with real mouse and key events in a browser window, as in Electron programs.
     // The page and the browser profile are temporary. Every click is sent only if the wheel is under the pointer.
-    private static async Task CheckBrowser(bool heavy)
+    private static async Task CheckBrowser(bool heavy, bool hint = false)
     {
         string browser = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe");
         if (!File.Exists(browser)) throw new InvalidOperationException("Microsoft Edge not found");
@@ -264,6 +264,10 @@ internal static class DirectInputChecks
             let got = ""; const show = () => document.title = "{{id}} got:" + got + ":";
             addEventListener("keypress", e => { got += e.key; show(); });
             addEventListener("paste", e => { got += e.clipboardData.getData("text"); show(); });
+            addEventListener("keydown", e => {
+              if (e.key == "F9") getSelection().removeAllRanges();
+              if (e.key == "F10") getSelection().selectAllChildren(a);
+              if (e.key == "F9" || e.key == "F10") e.preventDefault(); });
             addEventListener("load", () => { document.body.focus(); const r = document.createRange(); r.setStart(a.firstChild, 0); r.setEnd(b, 0);
               const s = getSelection(); s.removeAllRanges(); s.addRange(r); show(); });
             </script>
@@ -337,6 +341,27 @@ internal static class DirectInputChecks
             PasteTarget expected = default;
             Require(await Until(() => (expected = PasteTarget.Capture()).Window == window), "The test page has the focus");
             await Task.Delay(400);
+            if (hint)
+            {
+                // The page has just been opened, so the browser does not describe it yet.
+                foreach (bool chosen in new[] { true, true, false, true })
+                {
+                    if (PasteTarget.Capture() != expected) { expected.Restore(); await Until(() => PasteTarget.Capture() == expected); }
+                    if (PasteTarget.Capture() != expected) throw new InvalidOperationException("The test page lost the focus. Stopped.");
+                    keybd_event((byte)(chosen ? 0x79 : 0x78), 0, 0, 0); // The page selects its text on F10 and clears the selection on F9.
+                    keybd_event((byte)(chosen ? 0x79 : 0x78), 0, 2, 0);
+                    await Task.Delay(300);
+                    var watch = Stopwatch.StartNew();
+                    await wheel.InvokeAsync(Shortcut.Default);
+                    Require(wheel.IsVisible, "The wheel opens");
+                    var first = ((SelectionReader.Result)typeof(WheelWindow).GetField("selection", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(wheel)!).State;
+                    bool shown = await Until(() => wheel.Dial.Replacing, chosen ? 4000 : 2500);
+                    Require(shown == chosen, $"Text selected: {chosen}, hint: {shown} ({first} at first, {watch.ElapsedMilliseconds} ms)");
+                    wheel.Dismiss();
+                    await Task.Delay(200);
+                }
+                return;
+            }
             if (heavy)
             {
                 await Task.Delay(2500);

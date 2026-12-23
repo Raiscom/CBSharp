@@ -17,7 +17,11 @@ using Microsoft.Win32;
 namespace CBSharp;
 
 // Package is null when the release has no file that can be installed automatically.
-internal sealed record Release(Version Version, Uri Page, Uri? Package = null, string Name = "", long Size = 0, string Sha256 = "");
+internal sealed record Release(Version Version, Uri Page, Uri? Package = null, string Name = "", long Size = 0, string Sha256 = "")
+{
+    // Plain text lines taken from the release description.
+    internal string[] Notes { get; init; } = [];
+}
 
 // Reads the latest published release, downloads its package and replaces the program.
 // Nothing about the user or the library is sent. Installation starts only on request.
@@ -88,7 +92,10 @@ internal sealed class Updater(HttpMessageHandler? handler = null)
         if (version <= current) return null;
 
         // Build the address here. Links in the response are checked, not trusted.
-        var release = new Release(version, new Uri(Site + "releases/tag/" + tag));
+        var release = new Release(version, new Uri(Site + "releases/tag/" + tag))
+        {
+            Notes = root.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String ? Notes(body.GetString()!, language) : []
+        };
         string file = $"CBSharp-{version}-" + (!installed ? "portable-win-x64.zip" : language == UiLanguage.English ? "setup-en-win-x64.msi" : "setup-win-x64.msi");
         if (!root.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return release;
         foreach (var asset in assets.EnumerateArray())
@@ -101,6 +108,25 @@ internal sealed class Updater(HttpMessageHandler? handler = null)
                 return release with { Package = new Uri(Text("browser_download_url")!), Name = file, Size = size, Sha256 = digest[7..] };
         }
         return release;
+    }
+
+    // Takes the bullet points under "What's new" and shows them as plain text, without links or pictures.
+    internal static string[] Notes(string text, UiLanguage language)
+    {
+        string first = language == UiLanguage.English ? "What's new" : "Что нового", second = language == UiLanguage.English ? "Что нового" : "What's new";
+        string[] lines = text.Length > 60_000 ? [] : text.Replace('’', '\'').ReplaceLineEndings("\n").Split('\n');
+        string[] Section(string title) => lines.SkipWhile(x => !(x.StartsWith('#') && x.TrimStart('#', ' ').StartsWith(title, StringComparison.OrdinalIgnoreCase)))
+            .Skip(1).TakeWhile(x => !x.StartsWith('#')).Where(x => x.StartsWith("- ") || x.StartsWith("* ")).Select(Plain).Where(x => x.Length > 0).Take(12).ToArray();
+        var found = Section(first);
+        return found.Length > 0 ? found : Section(second);
+    }
+
+    private static string Plain(string line)
+    {
+        line = Regex.Replace(line[2..], @"!\[[^\]]*\]\([^)]*\)", "");
+        line = Regex.Replace(line, @"\[([^\]]*)\]\([^)]*\)", "$1");
+        line = new string(line.Replace("**", "").Replace("`", "").Where(c => !char.IsControl(c)).ToArray()).Trim();
+        return line.Length > 400 ? line[..(char.IsHighSurrogate(line[398]) ? 398 : 399)] + "…" : line;
     }
 
     internal async Task<string> DownloadAsync(Release release, IProgress<int>? progress = null, CancellationToken cancel = default)

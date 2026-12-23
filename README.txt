@@ -1,4 +1,4 @@
-Clipboard# (CB#) 0.9.0     •     Быстрая вставка для Windows x64
+Clipboard# (CB#) 0.9.1     •     Быстрая вставка для Windows x64
 
 English instructions are below. Click EN at the top of the editor.
 
@@ -26,7 +26,8 @@ Onest, Segoe UI и Mono. Изменения сохраняются сразу. �
 
 КАК ПОЛЬЗОВАТЬСЯ, С КАРТИНКАМИ
 
-Щёлкните правой кнопкой по значку CB# и выберите «Как пользоваться» или
+Инструкция открывается при первом запуске. Чтобы открыть её снова,
+щёлкните правой кнопкой по значку CB# и выберите «Как пользоваться» или
 нажмите F1 в круге или в редакторе. Там же показаны основные клавиши.
 
 КАК ВСТАВИТЬ
@@ -60,7 +61,8 @@ Onest, Segoe UI и Mono. Изменения сохраняются сразу. �
 строки. Стрелками можно выбрать папку, Esc возвращает к кругу.
 Чтобы вставить запись вместо выделения, щёлкните по ней в круге.
 Чтобы заменить запись выделенным текстом, зажмите Ctrl и щёлкните по ней
-левой кнопкой, затем нажмите Enter. Об этом напоминает подсказка у круга.
+левой кнопкой, затем нажмите Enter. Если текст выделен, об этом напомнит
+подсказка у круга.
 
 CB# запрашивает выделение через интерфейс доступности Windows. Если
 плюс не подсвечен, нажмите на него для повторной попытки. В некоторых
@@ -217,11 +219,13 @@ CB# сверяет активное окно и поле ввода. Если ц
 При запуске и раз в день CB# спрашивает у GitHub номер последней версии.
 О вас и ваших записях ничего не отправляется. GitHub видит IP-адрес, как
 при открытии любой страницы. Если есть новая версия, рядом с часами
-появится окно с её номером и ссылкой на страницу выпуска. Нажмите
+появится окно с её номером, списком изменений и ссылкой на выпуск. Нажмите
 «Загрузить», затем «Установить». CB# сверит контрольную сумму файла
 и перезапустится. Папка Data не меняется. Без согласия ничего не
 скачивается. Если выбрать «Позже», окно для этой версии больше не
 появится само. Пункт «Обновить» останется в меню значка CB#.
+После обновления один раз откроется страница «Что нового». Потом её можно
+найти в конце инструкции «Как пользоваться».
 Если обновить не удалось, продолжит работать прежняя версия.
 Проверку можно выключить или запустить вручную в настройках.
 В версиях до 0.7.0 проверки нет, их нужно обновить вручную один раз.
@@ -266,7 +270,7 @@ save. Turn it off before you uninstall CB# or move a portable copy.
 The left mouse button opens the editor. Right-click for the menu.
 The top right button in the editor switches between English and Russian.
 
-For a guide with pictures, right-click the CB# icon and select How to use,
+A guide with pictures opens at the first start. To open it again, right-click the CB# icon and select How to use,
 or press F1 in the wheel or in the editor.
 
 Place the caret in the destination field. Press your shortcut (Alt+S
@@ -341,11 +345,12 @@ UPDATES
 At startup and once a day CB# asks GitHub for the latest version number.
 Nothing about you or your entries is sent. GitHub sees your IP address, as
 with any web page. If there is a newer version, a window next to the clock
-shows its number and a link to the release page. Select Download, then
+shows its number, the changes and a link to the release. Select Download, then
 Install. CB# verifies the checksum of the file and restarts. The Data folder
 is not changed. Nothing is downloaded without your consent. If you select
 Later, the window does not open by itself again for this version. Update
-stays in the menu of the CB# icon. If the update fails, the
+stays in the menu of the CB# icon. After an update the What's new page opens
+once. You can find it later at the end of the guide. If the update fails, the
 previous version keeps working. Settings lets you turn the check off or run
 it at any time. Versions before 0.7.0 must be updated by hand once.
 

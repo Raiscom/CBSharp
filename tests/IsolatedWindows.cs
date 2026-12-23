@@ -94,8 +94,10 @@ internal static class IsolatedWindows
         bool copyOnly = false;
         SelectionReader.Result answer = default;
         int requests = 0;
+        bool? noticed = false;
         var window = new WheelWindow(() => library)
         {
+            Notice = _ => System.Threading.Tasks.Task.FromResult(noticed),
             Copy = (_, _, _, _) => { requests++; return System.Threading.Tasks.Task.FromResult(answer); },
             Insert = (_, _, entry, only, settings) =>
             {
@@ -251,11 +253,26 @@ internal static class IsolatedWindows
             window.Choose(1).GetAwaiter().GetResult();
             window.Choose(leaf, edit: true).GetAwaiter().GetResult();
         }
+        foreach (bool? later in new bool?[] { null, false, true })
+        {
+            noticed = later;
+            window.Open(silent, selected: new(SelectionReader.Status.Unsupported));
+            Check(!window.Dial.Replacing, "No hint while it is unknown whether text is selected");
+            Pump(later == true ? 260 : 700);
+            Check(window.Dial.Replacing == (later == true) && window.Dial.Selected == false, "The hint follows the late answer of the program: " + (later?.ToString() ?? "none"));
+            window.Dismiss();
+            Check(!window.Dial.Replacing, "The late answer is forgotten when the wheel closes");
+        }
+        noticed = true;
         window.Open(silent, selected: new(SelectionReader.Status.Unsupported));
-        Check(window.Dial.Replacing == Wheel.Offer.Maybe, "The hint is conditional if the program does not expose its selection");
         window.Dismiss();
+        window.Open();
+        Pump(260);
+        Check(!window.Dial.Replacing, "A late answer never belongs to the next wheel");
+        window.Dismiss();
+        noticed = false;
         window.Open(silent, selected: new(SelectionReader.Status.Empty));
-        Check(window.Dial.Replacing == Wheel.Offer.None, "No hint if nothing is selected");
+        Check(!window.Dial.Replacing, "No hint if nothing is selected");
         window.Dismiss();
         AskFor(SelectionReader.Validate("Скопировано") with { Copied = true });
         Check(requests == 1 && window.IsVisible && window.Edit?.BodyField.Text == "Скопировано" && window.Edit.Item.Id == entry.Id, "Ctrl+click asks the program for a copy and fills it in");
@@ -299,13 +316,13 @@ internal static class IsolatedWindows
         window.Open(selected: SelectionReader.Validate("Выделенный текст"));
         Pump(40);
         Check(window.Quick == null && window.Dial.Selected && Spot() == plain, "Selected text does not open the save panel by itself");
-        Check(window.Dial.Replacing == Wheel.Offer.Selected && window.Dial.HintSide == -1, "Selected text shows the Ctrl hint");
+        Check(window.Dial.Replacing && window.Dial.HintSide == -1, "Selected text shows the Ctrl hint");
         window.Choose(MenuModel.CaptureSelection).GetAwaiter().GetResult();
         Check(window.Quick?.Filter.IsKeyboardFocused == true && Spot() == plain, "The plus opens it ready for typing");
         Click(window.Quick!.CloseButton);
-        Check(window.Quick == null && window.IsVisible && Spot() == plain && window.Dial.Replacing == Wheel.Offer.Selected, "Closing the panel returns to the wheel");
+        Check(window.Quick == null && window.IsVisible && Spot() == plain && window.Dial.Replacing, "Closing the panel returns to the wheel");
         window.OpenEdit(library.Items[0]);
-        Check(window.Dial.Replacing == Wheel.Offer.None, "The hint gives way to the open entry");
+        Check(!window.Dial.Replacing, "The hint gives way to the open entry");
         Check(window.Edit?.BodyField.Text == "Выделенный текст" && window.Edit.SaveButton.IsKeyboardFocused, "Ctrl+click fills in the selected text at once, Enter saves it");
         Click(window.Edit!.RevertButton);
         Check(window.Edit.BodyField.Text == kept.Items[0].Body && window.Edit.TitleField.Text == kept.Items[0].Title && !window.Edit.Changed && window.Edit.BodyField.IsKeyboardFocused, "The saved text can be edited instead");

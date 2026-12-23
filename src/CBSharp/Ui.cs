@@ -118,6 +118,7 @@ internal static class Ui
         ("RemoveExamples", "Удалить примеры", "Remove examples"),
         ("Guide", "Наведите на папку, затем щёлкните по записи для вставки.\nПравая кнопка копирует. Ctrl + щелчок меняет текст записи.\nВвод букв запускает поиск. F3 меняет вид меню. Esc возвращает на уровень выше.", "Hover over a folder, then click an entry to insert it.\nRight-click to copy. Ctrl + click to edit an entry.\nType to search. F3 changes the layout. Esc goes back one level."),
         ("Help", "Как пользоваться", "How to use"),
+        ("News", "Что нового", "What's new"),
         ("HelpTip", "Как пользоваться  ·  F1", "How to use  ·  F1"),
         ("Appearance", "Оформление", "Appearance"),
         ("Palette", "Палитра", "Palette"),

@@ -36,6 +36,7 @@ internal static partial class Program
             if (args is ["--backdrop"]) return DirectInputChecks.CopyPad(true);
             if (args is ["--long-page"]) return DirectInputChecks.Run(browser: true, heavy: true);
             if (args is ["--real-mouse"]) return DirectInputChecks.Run(browser: true);
+            if (args is ["--selection-hint"]) return DirectInputChecks.Run(browser: true, hint: true);
             if (args is ["--copy-picture"]) return DirectInputChecks.CopyPicture();
             if (args is ["--copy-pad"]) return DirectInputChecks.CopyPad();
             if (args is ["--paste-pad"]) return DirectInputChecks.Pad();
@@ -381,6 +382,9 @@ internal static partial class Program
         Render(window, "EditorEN");
         dial.Reset(window.Data with { Layout = MenuLayout.Map });
         Render(circle, "MapEN");
+        Check(!store.IsNew && new LibraryStore(Path.Combine(output, "runs", Guid.NewGuid().ToString("N"))).IsNew, "Tell a new user from an existing one");
+        window.MarkVersionSeen();
+        Check(store.Load(out _).SeenVersion == Updater.Current.ToString(), "The list of changes is shown once per version");
         TestUpdateMenu(window, tray);
         TestHelp(window, "EN");
         Click(window.LanguageToggle);
@@ -388,7 +392,7 @@ internal static partial class Program
             "Language switch returns original samples and IDs");
         TestHelp(window, "");
         dial.Reset(window.Data);
-        dial.Replacing = Wheel.Offer.Selected;
+        dial.Replacing = true;
         Check(dial.HintSide == -1, "The Ctrl hint is above the wheel");
         Render(circle, "ReplaceHint");
         dial.Expand(0);
@@ -398,7 +402,7 @@ internal static partial class Program
         dial.Prompt = "?";
         Check(dial.HintSide == 0, "No hint while choosing an entry to update");
         dial.Prompt = null;
-        dial.Replacing = Wheel.Offer.None;
+        dial.Replacing = false;
         Check(dial.HintSide == 0, "No hint without selected text");
         window.BodyField.Text = "Незавершённый текст";
         Click(window.AppearanceToggle);

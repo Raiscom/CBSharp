@@ -37,6 +37,9 @@ internal sealed class WheelWindow : Window
     private bool editPress; // Ctrl was down when the button was pressed.
     private SelectionReader.Result selection;
     internal Func<PasteTarget, Shortcut, IntPtr, int, Task<SelectionReader.Result>> Copy { get; init; } = SelectionReader.CopyAsync;
+    internal Func<PasteTarget, Task<bool?>> Notice { get; init; } = SelectionReader.NoticeAsync;
+    private bool noticed; // The other program reported selected text after the wheel had opened.
+    private int opening;
     private bool probing;
     private bool leading;
     internal Func<PasteTarget, IntPtr, Clip, bool, Library, Task<string?>> Insert { get; init; } = Insertion.Run;
@@ -290,11 +293,26 @@ internal sealed class WheelWindow : Window
         RefreshHint();
     }
 
-    private void RefreshHint() => Dial.Replacing =
-        UpdateEntry == null || previewSelection != null || Quick != null || Edit != null ? Wheel.Offer.None :
-        Dial.Selected ? Wheel.Offer.Selected :
-        destination.Window != IntPtr.Zero && !destination.IsTerminal &&
-            selection.State is SelectionReader.Status.Unsupported or SelectionReader.Status.Unavailable ? Wheel.Offer.Maybe : Wheel.Offer.None;
+    private void RefreshHint() => Dial.Replacing = (Dial.Selected || noticed) && UpdateEntry != null && previewSelection == null && Quick == null && Edit == null;
+
+    // Browsers and programs built on them describe their page only some time after the first question.
+    // The answer decides about the hint alone. The text itself is still read when the user asks for it.
+    private async Task NoticeSelection()
+    {
+        var target = destination;
+        int id = ++opening;
+        for (int i = 0; i < 10; i++)
+        {
+            await Task.Delay(i < 3 ? 120 : 300);
+            if (id != opening || !IsVisible || Dial.Selected) return;
+            // A page that is still being described may look as if nothing were selected.
+            if (await Notice(target) is not bool found || (!found && i < 5)) continue;
+            if (id != opening || !IsVisible) return;
+            noticed = found;
+            RefreshHint();
+            return;
+        }
+    }
 
     // The keys of the shortcut must be up, or the other program would receive them.
     private async Task<bool> KeysReleased()
@@ -481,6 +499,8 @@ internal sealed class WheelWindow : Window
         Activation.Take(this);
         Dial.Focus();
         lastPointer = Mouse.GetPosition(Dial);
+        if (target.Window != IntPtr.Zero && preview == null &&
+            selected.State is SelectionReader.Status.Unsupported or SelectionReader.Status.Unavailable or SelectionReader.Status.Empty) _ = NoticeSelection();
     }
 
     private void Locate()
@@ -520,6 +540,8 @@ internal sealed class WheelWindow : Window
             RemoveQuick();
             RemoveEdit(true);
             StopReplacing();
+            noticed = false;
+            opening++;
             Select(default);
             if (restore && active) target.Restore();
         }

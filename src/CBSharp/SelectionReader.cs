@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -43,6 +44,27 @@ internal static class SelectionReader
         if (await Task.WhenAny(task, Task.Delay(retry ? 1200 : 160)) != task) return new(Status.Unavailable);
         var result = await task;
         return target == PasteTarget.Capture() ? result : new(Status.Changed);
+    }
+
+    // Null: no answer yet. Asks the window itself, because the wheel already has the focus.
+    internal static async Task<bool?> NoticeAsync(PasteTarget target)
+    {
+        if (!target.IsBrowser) return false;
+        if (Interlocked.Exchange(ref reading, 1) != 0) return null;
+        var task = Task.Run(bool? () =>
+        {
+            try
+            {
+                var page = AutomationElement.FromHandle(target.Window).FindFirst(TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
+                if (page == null || !page.TryGetCurrentPattern(TextPattern.Pattern, out var pattern)) return null;
+                return ((TextPattern)pattern).GetSelection().Any(range => !string.IsNullOrWhiteSpace(range.GetText(200)));
+            }
+            catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or ExternalException
+                or ArgumentException or NotSupportedException or UnauthorizedAccessException) { return null; }
+            finally { Interlocked.Exchange(ref reading, 0); }
+        });
+        return await Task.WhenAny(task, Task.Delay(1200)) == task ? await task : null;
     }
 
     // Runs only when the user asks to save or use the selection of a program that did not expose it.

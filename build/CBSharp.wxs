@@ -29,6 +29,7 @@
         <StandardDirectory Id="ProgramMenuFolder"/>
         <Feature Id="Main" Title="Clipboard#" Level="1"><ComponentRef Id="CBSharpApplication"/></Feature>
 
+        <CustomAction Id="OpenApp" FileRef="CBSharpExe" ExeCommand="!(loc.StartLanguage)" Execute="immediate" Impersonate="yes" Return="asyncNoWait"/>
         <Property Id="ErrorDialog" Value="ErrorDlg"/>
         <EnsureTable Id="ListBox"/>
         <UI>
@@ -58,7 +59,11 @@
                 <Control Id="Header" Type="Text" X="58" Y="19" Width="270" Height="24" Text="!(loc.Success)"/>
                 <Control Id="Description" Type="Text" X="19" Y="56" Width="312" Height="36" Text="!(loc.Usage)"/>
                 <Control Id="Line" Type="Line" X="0" Y="102" Width="350" Height="1"/>
-                <Control Id="Close" Type="PushButton" X="255" Y="114" Width="76" Height="23" Default="yes" Cancel="yes" Text="!(loc.Done)">
+                <Control Id="Open" Type="PushButton" X="143" Y="114" Width="106" Height="23" Default="yes" Text="!(loc.OpenApp)">
+                    <Publish Event="DoAction" Value="OpenApp" Order="1"/>
+                    <Publish Event="EndDialog" Value="Return" Order="2"/>
+                </Control>
+                <Control Id="Close" Type="PushButton" X="255" Y="114" Width="76" Height="23" Cancel="yes" Text="!(loc.Close)">
                     <Publish Event="EndDialog" Value="Return"/>
                 </Control>
             </Dialog>

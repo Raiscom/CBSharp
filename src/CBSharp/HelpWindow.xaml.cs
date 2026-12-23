@@ -11,12 +11,14 @@ namespace CBSharp;
 // A guide with pictures. The wheel can be opened and tried while this window is open.
 internal partial class HelpWindow : Window
 {
-    private sealed record Topic(string Name, string Heading, Func<UIElement> Draw, string[] Steps, string Tip);
+    private sealed record Topic(string Name, string Heading, Func<UIElement>? Draw, string[] Steps, string Tip);
     private readonly MainWindow editor;
     private Topic[] topics = [];
     private Library shown = null!;
     private Shortcut Key => editor.Hotkey?.Active ?? editor.Data.Shortcut;
     internal int Count => topics.Length;
+    internal const int Welcome = 0;
+    internal int WhatsNew => topics.Length - 1; // The only page without a picture.
 
     internal HelpWindow(MainWindow editor)
     {
@@ -38,9 +40,15 @@ internal partial class HelpWindow : Window
         shown = editor.Data;
         Title = "Clipboard#   —   " + Ui.T("Как пользоваться", "How to use");
         Caption.Text = Ui.T("Как пользоваться", "How to use");
-        TryHint.Text = Ui.T($"Можно сразу попробовать: {Key}", $"Try it right away: {Key}");
+        TryHint.Text = Ui.T("Открыть снова: F1 в круге или меню значка CB# рядом с часами", "Open again: F1 in the wheel or the menu of the CB# icon next to the clock");
         topics =
         [
+            new(Ui.T("С чего начать", "Getting started"), Ui.T("Добро пожаловать в Clipboard#", "Welcome to Clipboard#"), DrawWelcome,
+            [
+                Ui.T($"Поставьте курсор в поле ввода и нажмите {Key}. Рядом с мышью откроется круг.", $"Click in a text field and press {Key}. The wheel opens next to the mouse."),
+                Ui.T("Выберите запись, и её текст сразу вставится. Для начала там лежат примеры.", "Choose an entry and its text is inserted at once. There are examples to start with."),
+                Ui.T("Есть вопросы? Щёлкните правой кнопкой по значку CB# рядом с часами и выберите «Как пользоваться». В круге и редакторе то же делает F1.", "Questions? Right-click the CB# icon next to the clock and select How to use. F1 does the same in the wheel and in the editor.")
+            ], Ui.T("Как сохранять свои тексты и заменять записи, показано на следующих страницах.", "The next pages show how to save your own texts and replace entries.")),
             new(Ui.T("Вставить текст", "Insert text"), Ui.T("Вставить сохранённый текст", "Insert saved text"), DrawInsert,
             [
                 Ui.T($"Поставьте курсор в любое поле ввода и нажмите {Key}.", $"Click in any text field and press {Key}."),
@@ -82,7 +90,8 @@ internal partial class HelpWindow : Window
                 Ui.T("Левый щелчок по значку открывает редактор всех записей.", "Left-click the icon to open the editor with all entries."),
                 Ui.T("Правый щелчок открывает меню.", "Right-click it to open the menu."),
                 Ui.T("Если значка не видно, нажмите стрелку «Показать скрытые значки».", "If you cannot see the icon, click the arrow that shows hidden icons.")
-            ], Ui.T("В настройках можно сменить горячую клавишу, включить запуск вместе с Windows и проверить обновления.", "In Settings you can change the shortcut, start CB# with Windows and check for updates."))
+            ], Ui.T("В настройках можно сменить горячую клавишу, включить запуск вместе с Windows и проверить обновления.", "In Settings you can change the shortcut, start CB# with Windows and check for updates.")),
+            new(Ui.T("Что нового", "What's new"), Ui.T($"Что нового в версии {Updater.Current}", $"What's new in version {Updater.Current}"), null, [], "")
         ];
         Topics.ItemsSource = topics.Select(x => x.Name).ToArray();
         Topics.SelectedIndex = selected;
@@ -95,7 +104,10 @@ internal partial class HelpWindow : Window
         if (Topics.SelectedIndex < 0) return;
         var topic = topics[Topics.SelectedIndex];
         Heading.Text = topic.Heading;
-        Picture.Child = topic.Draw();
+        Picture.Child = topic.Draw?.Invoke();
+        Picture.Visibility = Steps.Visibility = topic.Draw != null ? Visibility.Visible : Visibility.Collapsed;
+        News.Visibility = topic.Draw == null ? Visibility.Visible : Visibility.Collapsed;
+        if (topic.Draw == null) FillNews();
         AutomationProperties.SetName(Picture, topic.Heading);
         Steps.Children.Clear();
         for (int i = 0; i < topic.Steps.Length; i++)
@@ -112,6 +124,25 @@ internal partial class HelpWindow : Window
         PreviousButton.Visibility = Topics.SelectedIndex > 0 ? Visibility.Visible : Visibility.Hidden;
         NextButton.Content = Topics.SelectedIndex < topics.Length - 1 ? Ui.T("Дальше", "Next") : Ui.T("Понятно", "Got it");
         Scroller.ScrollToTop();
+    }
+
+    private void FillNews()
+    {
+        News.Children.Clear();
+        foreach (var entry in Changes.All)
+        {
+            bool current = entry == Changes.All[0];
+            if (!current) News.Children.Add(new TextBlock { Text = Ui.T("Версия ", "Version ") + entry.Version, FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = (Brush)FindResource("Mute"), Margin = new Thickness(0, 16, 0, 9) });
+            foreach (string line in entry.Lines) News.Children.Add(Bullet(line, current ? 15 : 13.5));
+        }
+    }
+
+    internal static DockPanel Bullet(string text, double size)
+    {
+        var line = new DockPanel { Margin = new Thickness(0, 0, 0, size * .55) };
+        line.Children.Add(new TextBlock { Text = "•", FontSize = size, Foreground = (Brush)Application.Current.FindResource("Accent"), Margin = new Thickness(0, 0, 10, 0) });
+        line.Children.Add(new TextBlock { Text = text, FontSize = size, TextWrapping = TextWrapping.Wrap, LineHeight = Math.Round(size * 1.45) });
+        return line;
     }
 
     private void PreviousClick(object sender, RoutedEventArgs e) => Topics.SelectedIndex--;

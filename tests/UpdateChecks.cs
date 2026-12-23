@@ -21,10 +21,17 @@ internal static partial class Program
     }
 
     private static string ReleaseJson(string tag, string file, long size, string digest, string? url = null, string flags = "") =>
-        $$"""{"tag_name":"{{tag}}",{{flags}}"assets":[{"name":"other.txt","size":1},{"name":"{{file}}","size":{{size}},"digest":"{{digest}}","browser_download_url":"{{url ?? $"https://github.com/{Updater.Repository}/releases/download/{tag}/{file}"}}"}]}""";
+        $$"""{"tag_name":"{{tag}}","body":{{System.Text.Json.JsonSerializer.Serialize(Description)}},{{flags}}"assets":[{"name":"other.txt","size":1},{"name":"{{file}}","size":{{size}},"digest":"{{digest}}","browser_download_url":"{{url ?? $"https://github.com/{Updater.Repository}/releases/download/{tag}/{file}"}}"}]}""";
+
+    private const string Description = "Intro\r\n\r\n### Что нового\r\n\r\n- **Круг.** Стал [удобнее](https://example.com/a) и `быстрее`.\r\n- Второй пункт\r\nобычная строка\r\n- ![картинка](https://example.com/b.png)\r\n\r\n### What's new\r\n\r\n- **Wheel.** Easier.\r\n\r\n### Как обновиться\r\n\r\n- не показывать\r\n";
 
     private static void TestUpdates()
     {
+        Check(Updater.Notes(Description, UiLanguage.Russian).SequenceEqual(["Круг. Стал удобнее и быстрее.", "Второй пункт"]) &&
+            Updater.Notes(Description, UiLanguage.English).SequenceEqual(["Wheel. Easier."]), "Read what is new from the release as plain text");
+        Check(Updater.Notes("### Что нового\n- пункт", UiLanguage.English).SequenceEqual(["пункт"]) && Updater.Notes("просто текст", UiLanguage.Russian).Length == 0 &&
+            Updater.Notes("### Что нового\n" + string.Concat(Enumerable.Repeat("- " + new string('я', 900) + "\n", 50)), UiLanguage.Russian) is { Length: 12 } many && many.All(x => x.Length <= 400), "A missing or huge description is handled");
+        Check(Changes.All[0].Version == Updater.Current.ToString() && Changes.All.All(x => x.Ru.Length == x.En.Length && x.Ru.Length > 0), "This version has a list of changes in both languages");
         var old = new Version(0, 7, 0);
         string digest = "sha256:" + new string('a', 64);
         const string zip = "CBSharp-0.8.0-portable-win-x64.zip";
@@ -115,7 +122,7 @@ internal static partial class Program
         Check(state.Status == UpdateState.Step.Available && window.UpdateButton.Content.ToString() == "Update to 99.1.0" &&
             tray.UpdateItem.Visibility == Visibility.Visible && tray.Height > height, "Settings and tray offer the new version");
         Render(tray, "TrayUpdate");
-        void Inside(UpdateWindow shown, string name) => RenderView((FrameworkElement)shown.Content, name, new Size(396, 262));
+        void Inside(UpdateWindow shown, string name) => RenderView((FrameworkElement)shown.Content, name, new Size(430, 372));
         int accepted = 0;
         Version? postponed = null;
         var offer = new UpdateWindow(state, true);
@@ -123,7 +130,7 @@ internal static partial class Program
         offer.Postponed += version => postponed = version;
         Inside(offer, "Update");
         Check(offer.OldVersion.Text == Updater.Current.ToString() && offer.NewVersion.Text == "99.1.0" && offer.PageText.Text == "github.com/Raiscom/CBSharp/releases/tag/v99.1.0" &&
-            offer.ActionButton.Content.ToString() == "Download", "The update window shows both versions and the release address");
+            offer.ActionButton.Content.ToString() == "Download" && offer.News.Visibility == Visibility.Visible && offer.NewsLines.Children.Count == 1, "The update window shows both versions and the release address");
         Click(offer.ActionButton);
         Check(accepted == 1 && state.Status == UpdateState.Step.Available, "Nothing is downloaded before the user agrees");
         Click(offer.LaterButton);
@@ -166,7 +173,8 @@ internal static partial class Program
         {
             help.Show(i);
             Render(help, "Help" + (i + 1) + suffix);
-            Check(help.Picture.Child != null && help.Steps.Children.Count == 4 && help.Scroller.ScrollableHeight == 0, $"Guide page {i + 1} fits with its picture{suffix}");
+            Check(i == help.WhatsNew ? help.Picture.Child == null && help.News.Children.Count > 3 && help.News.Visibility == Visibility.Visible :
+                help.Picture.Child != null && help.Steps.Children.Count == 4 && help.News.Visibility == Visibility.Collapsed && help.Scroller.ScrollableHeight == 0, $"Guide page {i + 1} is complete{suffix}");
         }
         Click(help.PreviousButton);
         Check(help.Topics.SelectedIndex == help.Count - 2, "Go back one page" + suffix);
