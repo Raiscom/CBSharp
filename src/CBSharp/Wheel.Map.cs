@@ -123,6 +123,8 @@ internal sealed partial class Wheel
         Label(dc, T("Записи", "Entries"), MapHub.X, MapHub.Y + 12, 12, Hot == Manage ? palette.OnAccent[0] : White, 76, true);
         bool editable = ToolsEnabled && Item(Hot) != null;
         string hint = Item(Hot) is Clip itemHot ? Summary(itemHot.Body) : Prompt != null ? Prompt :
+            Replacing == Offer.Selected ? T("Ctrl + левый клик по записи заменит её выделенным текстом", "Ctrl + left-click an entry to replace it with the selection") :
+            Replacing == Offer.Maybe ? T("Ctrl + левый клик по записи заменит её, если текст выделен", "Ctrl + left-click an entry to replace it if text is selected") :
             Model.HasChildPages ? T("Колёсико листает содержимое папки", "Scroll to browse this folder") : T("Начните печатать для поиска", "Type to search");
         Label(dc, hint, 36, 393, 12.5, Item(Hot) == null ? palette.CoreSubtle : palette.CoreText, editable ? 300 : 472, left: true);
         if (editable) Label(dc, Selected ? T("Ctrl + щелчок: замена", "Ctrl + click: replace") : T("Ctrl + щелчок: изменить", "Ctrl + click: edit"), 428, 393, 12, palette.CoreSubtle, 164);

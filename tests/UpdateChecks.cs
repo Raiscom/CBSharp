@@ -115,11 +115,61 @@ internal static partial class Program
         Check(state.Status == UpdateState.Step.Available && window.UpdateButton.Content.ToString() == "Update to 99.1.0" &&
             tray.UpdateItem.Visibility == Visibility.Visible && tray.Height > height, "Settings and tray offer the new version");
         Render(tray, "TrayUpdate");
+        void Inside(UpdateWindow shown, string name) => RenderView((FrameworkElement)shown.Content, name, new Size(396, 262));
+        int accepted = 0;
+        Version? postponed = null;
+        var offer = new UpdateWindow(state, true);
+        offer.Accepted += () => accepted++;
+        offer.Postponed += version => postponed = version;
+        Inside(offer, "Update");
+        Check(offer.OldVersion.Text == Updater.Current.ToString() && offer.NewVersion.Text == "99.1.0" && offer.PageText.Text == "github.com/Raiscom/CBSharp/releases/tag/v99.1.0" &&
+            offer.ActionButton.Content.ToString() == "Download", "The update window shows both versions and the release address");
+        Click(offer.ActionButton);
+        Check(accepted == 1 && state.Status == UpdateState.Step.Available, "Nothing is downloaded before the user agrees");
+        Click(offer.LaterButton);
+        Check(postponed == new Version(99, 1, 0), "Later postpones this version");
+        window.PostponeUpdate(postponed!);
+        Check(window.Data.PostponedUpdate == "99.1.0" && state.Offered, "A postponed version stays in the menu");
         bool downloaded = Task.Run(() => state.DownloadAsync()).GetAwaiter().GetResult();
         Check(!downloaded && state.Status == UpdateState.Step.Failed && state.Package == null, "A damaged download is not offered for installation");
+        offer = new UpdateWindow(state, true);
+        Check(offer.ActionButton.Content.ToString() == "Try again", "A failed download can be repeated");
+        offer.Close();
         window.Updates = null;
         window.RefreshUpdates();
         tray.Refresh();
         Check(tray.Height == height, "Tray menu returns to its usual size");
+
+        var package = new byte[3000];
+        var whole = new UpdateState(new Updater(new Answers(request => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = request.RequestUri!.Host == "api.github.com" ? new StringContent(ReleaseJson("v99.1.0", "CBSharp-99.1.0-portable-win-x64.zip", package.Length, "sha256:" + Convert.ToHexString(SHA256.HashData(package))))
+                : new ByteArrayContent(package)
+        })));
+        Task.Run(() => whole.CheckAsync(false, UiLanguage.English, quiet: true)).GetAwaiter().GetResult();
+        Check(Task.Run(() => whole.DownloadAsync()).GetAwaiter().GetResult(), "Download the offered version");
+        offer = new UpdateWindow(whole, true);
+        Inside(offer, "UpdateReady");
+        Check(offer.ActionButton.Content.ToString() == "Install" && offer.Track.Visibility == Visibility.Collapsed, "Installing is a separate decision after the download");
+        offer.Close();
+        Updater.Cleanup(Path.GetDirectoryName(whole.Package));
+    }
+
+    private static void TestHelp(MainWindow window, string suffix)
+    {
+        bool requested = false;
+        window.HelpRequested = () => requested = true;
+        Click(window.HelpButton);
+        Check(requested, "The editor opens the guide" + suffix);
+        var help = new HelpWindow(window);
+        for (int i = 0; i < help.Count; i++)
+        {
+            help.Show(i);
+            Render(help, "Help" + (i + 1) + suffix);
+            Check(help.Picture.Child != null && help.Steps.Children.Count == 4 && help.Scroller.ScrollableHeight == 0, $"Guide page {i + 1} fits with its picture{suffix}");
+        }
+        Click(help.PreviousButton);
+        Check(help.Topics.SelectedIndex == help.Count - 2, "Go back one page" + suffix);
+        help.Close();
     }
 }

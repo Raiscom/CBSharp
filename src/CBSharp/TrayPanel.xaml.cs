@@ -73,12 +73,14 @@ internal partial class TrayPanel : Window
     private void OpenSettings(object sender, RoutedEventArgs e) { Hide(); editor.OpenPreferences(); }
     private void OpenSafe(object sender, RoutedEventArgs e) { Hide(); editor.ShowSafe?.Invoke(); }
     private void OpenAppearance(object sender, RoutedEventArgs e) { Hide(); editor.Open(); editor.ShowAppearance(); }
+    private void OpenHelp(object sender, RoutedEventArgs e) { Hide(); editor.HelpRequested?.Invoke(); }
     private void RunUpdate(object sender, RoutedEventArgs e) { Hide(); editor.UpdateRequested?.Invoke(); }
     private void Quit(object sender, RoutedEventArgs e) { Hide(); editor.RequestExit(); }
 
     private void KeyPressed(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape || (e.SystemKey == Key.F4 && Keyboard.Modifiers == ModifierKeys.Alt)) Hide();
+        else if (e.Key == Key.F1) OpenHelp(sender, e);
         else if (e.Key == Key.F2) OpenEditor(sender, e);
         else if (e.Key == Key.N && Keyboard.Modifiers == ModifierKeys.Control) AddEntry(sender, e);
         else if (e.Key is Key.Up or Key.Down or Key.Left or Key.Right)

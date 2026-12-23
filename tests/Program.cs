@@ -382,9 +382,24 @@ internal static partial class Program
         dial.Reset(window.Data with { Layout = MenuLayout.Map });
         Render(circle, "MapEN");
         TestUpdateMenu(window, tray);
+        TestHelp(window, "EN");
         Click(window.LanguageToggle);
         Check(window.Data.Language == UiLanguage.Russian && window.Data.Items.SequenceEqual(library.Items),
             "Language switch returns original samples and IDs");
+        TestHelp(window, "");
+        dial.Reset(window.Data);
+        dial.Replacing = Wheel.Offer.Selected;
+        Check(dial.HintSide == -1, "The Ctrl hint is above the wheel");
+        Render(circle, "ReplaceHint");
+        dial.Expand(0);
+        Check(dial.HintSide == 1, "A folder opened at the top moves the hint below");
+        dial.Expand(1);
+        Check(dial.HintSide == -1, "A folder opened at the side leaves it above");
+        dial.Prompt = "?";
+        Check(dial.HintSide == 0, "No hint while choosing an entry to update");
+        dial.Prompt = null;
+        dial.Replacing = Wheel.Offer.None;
+        Check(dial.HintSide == 0, "No hint without selected text");
         window.BodyField.Text = "Незавершённый текст";
         Click(window.AppearanceToggle);
         Click(window.EnglishMode);

@@ -86,6 +86,9 @@ internal sealed record Library
     public bool ExcludeFromHistory { get; init; } = true;
     public bool DirectInput { get; init; } = true;
     public bool CheckUpdates { get; init; } = true;
+    // The version the user has postponed. It is still offered in the menu, but no window opens by itself.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PostponedUpdate { get; init; }
     [JsonRequired] public List<Clip> Items { get; init; } = [];
 
     internal static Library Starter() => Samples.Create(UiLanguage.Russian);

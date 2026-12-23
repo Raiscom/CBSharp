@@ -43,8 +43,10 @@ public partial class MainWindow : Window
     internal Autostart Startup { get; set; } = new();
     internal UpdateState? Updates { get; set; }
     internal Action? UpdateRequested { get; set; }
+    internal Action? HelpRequested { get; set; }
     internal bool HasDialog => dialogs != 0;
     private void UpdateClick(object sender, RoutedEventArgs e) => UpdateRequested?.Invoke();
+    private void HelpClick(object sender, RoutedEventArgs e) => HelpRequested?.Invoke();
     internal void RefreshUpdates()
     {
         UpdateButton.Content = Updates?.Label ?? Ui.T("Проверить сейчас", "Check now");
@@ -61,6 +63,11 @@ public partial class MainWindow : Window
         // The vault can be opened from the settings. Saving them later must not bring the old value back.
         if (preferences) Session.Set(seconds);
         return true;
+    }
+
+    internal void PostponeUpdate(Version version)
+    {
+        if (library.PostponedUpdate != version.ToString()) Commit(library with { PostponedUpdate = version.ToString() });
     }
 
     // Both return the reason if the entry was not saved.
@@ -613,6 +620,12 @@ public partial class MainWindow : Window
     {
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         ModifierKeys mods = Keyboard.Modifiers;
+        if (key == Key.F1 && mods == ModifierKeys.None)
+        {
+            HelpRequested?.Invoke();
+            e.Handled = true;
+            return;
+        }
         if (Styling)
         {
             if (key == Key.Escape) { LeaveAppearance(); e.Handled = true; }

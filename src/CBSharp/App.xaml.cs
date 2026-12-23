@@ -26,6 +26,8 @@ public partial class App : Application
     private VaultStore? vault;
     private VaultWindow? safe;
     private readonly UpdateState updates = new(new Updater());
+    private UpdateWindow? updateWindow;
+    private HelpWindow? help;
     private readonly DispatcherTimer updateTimer = new() { Interval = TimeSpan.FromSeconds(20) };
     private readonly DispatcherTimer vaultTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer handover = new() { Interval = TimeSpan.FromSeconds(2) };
@@ -96,7 +98,8 @@ public partial class App : Application
             SwitchLayout = panel.ChangeLayout,
             SaveSelection = panel.SaveSelection,
             UpdateEntry = panel.UpdateEntry,
-            SafeRequested = OpenSafe
+            SafeRequested = OpenSafe,
+            HelpRequested = ShowHelp
         };
         wheel.Dial.ToolsEnabled = true;
         panel.ShowPreview = () => wheel.Open(preview: panel.PreviewEntry);
@@ -130,6 +133,7 @@ public partial class App : Application
         };
         panel.Updates = updates;
         panel.UpdateRequested = RunUpdate;
+        panel.HelpRequested = ShowHelp;
         updates.Changed += () => { panel.RefreshUpdates(); trayMenu?.Refresh(); };
         updateTimer.Tick += UpdateTick;
         updateTimer.Start();
@@ -154,61 +158,77 @@ public partial class App : Application
                 : Ui.T("Обновить не удалось. Работает прежняя версия.", "Update failed. The previous version is running."));
         else if (!autostart)
         {
-            wheel.Notify(Ui.T($"Нажмите {hotkey.Active} для вставки. Чтобы сохранить текст, сначала выделите его.",
-                $"Press {hotkey.Active} to insert. Select text first to save it."));
+            wheel.Notify(Ui.T($"Нажмите {hotkey.Active} для вставки. Инструкция с картинками: правый щелчок по значку, «Как пользоваться».",
+                $"Press {hotkey.Active} to insert. For a guide with pictures, right-click the icon and select How to use."));
         }
     }
 
     private async void UpdateTick(object? sender, EventArgs e)
     {
         updateTimer.Interval = TimeSpan.FromDays(1);
-        if (panel?.Data.CheckUpdates != true || updates.Offered) return;
-        await updates.CheckAsync(Updater.Installed, panel.Data.Language, quiet: true);
-        if (updates.Release is Release found)
-            wheel?.Notify?.Invoke(Ui.T($"Доступна версия {found.Version}. Чтобы обновить, щёлкните правой кнопкой по значку CB#.",
-                $"Version {found.Version} is available. Right-click the CB# icon to update."));
+        if (panel?.Data.CheckUpdates != true) return;
+        if (!updates.Offered) await updates.CheckAsync(Updater.Installed, panel.Data.Language, quiet: true);
+        if (updates.Release is not Release found || updates.Busy || updateWindow != null || panel.Data.PostponedUpdate == found.Version.ToString()) return;
+        if (UpdateWindow.MayInterrupt) ShowUpdate(false);
+        else updateTimer.Interval = TimeSpan.FromMinutes(20);
     }
 
     private async void RunUpdate()
     {
-        if (panel == null || updates.Busy) return;
-        if (updates.Release is not Release found)
+        if (panel == null || updates.Busy && !updates.Offered) return;
+        if (!updates.Offered) await updates.CheckAsync(Updater.Installed, panel.Data.Language, quiet: false);
+        if (updates.Offered) ShowUpdate(true);
+    }
+
+    // A window that opens by itself must not take the focus from the text field in use.
+    private void ShowUpdate(bool activate)
+    {
+        if (updateWindow == null)
         {
-            await updates.CheckAsync(Updater.Installed, panel.Data.Language, quiet: false);
-            return;
+            updateWindow = new UpdateWindow(updates, Updater.CanInstall) { ShowActivated = activate };
+            updateWindow.Accepted += AcceptUpdate;
+            updateWindow.Postponed += version => panel?.PostponeUpdate(version);
+            updateWindow.Closed += (_, _) => updateWindow = null;
+            updateWindow.Show();
         }
-        void Say(string message)
+        if (!activate) return;
+        Activation.Take(updateWindow);
+        updateWindow.ActionButton.Focus();
+    }
+
+    private async void AcceptUpdate()
+    {
+        if (panel == null || updates.Busy) return;
+        if (updates.Status != UpdateState.Step.Ready)
         {
-            if (panel.IsVisible) panel.Report(message);
-            else wheel?.Notify?.Invoke(message);
+            bool loaded = await updates.DownloadAsync();
+            if (updateWindow == null)
+                wheel?.Notify?.Invoke(loaded ? Ui.T("Обновление загружено. Чтобы установить его, щёлкните правой кнопкой по значку CB#.", "Update downloaded. Right-click the CB# icon to install it.")
+                    : Ui.T("Не удалось загрузить обновление. Проверьте подключение и повторите.", "Could not download the update. Check your connection and try again."));
+            return;
         }
         try
         {
-            if (found.Package == null || !Updater.CanInstall)
-            {
-                Process.Start(new ProcessStartInfo(found.Page.AbsoluteUri) { UseShellExecute = true })?.Dispose();
-                return;
-            }
-            if (panel.HasDialog) { Say(Ui.T("Сначала закройте открытое окно CB#.", "Close the open CB# window first.")); return; }
-            long size = Math.Max(1, (found.Size + 524_288) / 1_048_576);
-            string question = updates.Status == UpdateState.Step.Ready
-                ? Ui.T($"Установить версию {found.Version}? CB# перезапустится. Записи и пароли сохранятся.", $"Install version {found.Version}? CB# restarts. Your entries and passwords are kept.")
-                : Ui.T($"Обновить версию {Version} до {found.Version}? С GitHub загрузится {size} МБ, затем CB# перезапустится. Записи и пароли сохранятся.",
-                    $"Update version {Version} to {found.Version}? CB# downloads {size} MB from GitHub and restarts. Your entries and passwords are kept.");
-            if (!panel.Confirm(question,
-                Ui.T("Обновить", "Update"))) return;
-            if (!await updates.DownloadAsync())
-            {
-                Say(Ui.T("Не удалось загрузить обновление. Проверьте подключение и повторите.", "Could not download the update. Check your connection and try again."));
-                return;
-            }
-            if (panel.HasDialog) { Say(Ui.T("Обновление загружено. Закройте открытое окно CB# и нажмите «Установить».", "Update downloaded. Close the open CB# window, then select Install.")); return; }
+            if (panel.HasDialog) { updateWindow?.Say(Ui.T("Сначала закройте открытое окно CB#, затем нажмите «Установить».", "Close the open CB# window, then select Install.")); return; }
             panel.TryExit(() => { Updater.Launch(updates.Package!); return true; });
         }
         catch (Exception ex) when (Updater.IsError(ex))
         {
-            Say(Ui.T("Не удалось запустить обновление. Возможно, его блокирует антивирус.", "Could not start the update. Your antivirus may be blocking it."));
+            updateWindow?.Say(Ui.T("Не удалось запустить обновление. Возможно, его блокирует антивирус.", "Could not start the update. Your antivirus may be blocking it."));
         }
+    }
+
+    private void ShowHelp()
+    {
+        if (panel == null) return;
+        if (help == null)
+        {
+            help = new HelpWindow(panel);
+            help.Closed += (_, _) => help = null;
+            help.Show();
+        }
+        if (help.WindowState == WindowState.Minimized) help.WindowState = WindowState.Normal;
+        Activation.Take(help);
     }
 
     private void VaultTick(object? sender, EventArgs e)

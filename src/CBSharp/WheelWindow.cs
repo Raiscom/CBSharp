@@ -17,6 +17,7 @@ internal sealed class WheelWindow : Window
 {
     internal Wheel Dial { get; } = new();
     internal Action<bool>? Manage { get; set; }
+    internal Action? HelpRequested { get; set; }
     internal Action<string>? Notify { get; set; }
     internal Func<MenuLayout, bool>? SwitchLayout { get; set; }
     internal Func<Clip, string?>? SaveSelection { get; set; }
@@ -286,7 +287,14 @@ internal sealed class WheelWindow : Window
     {
         selection = selected;
         Dial.Selected = selected.State == SelectionReader.Status.Ready && selected.Text != null && SaveSelection != null;
+        RefreshHint();
     }
+
+    private void RefreshHint() => Dial.Replacing =
+        UpdateEntry == null || previewSelection != null || Quick != null || Edit != null ? Wheel.Offer.None :
+        Dial.Selected ? Wheel.Offer.Selected :
+        destination.Window != IntPtr.Zero && !destination.IsTerminal &&
+            selection.State is SelectionReader.Status.Unsupported or SelectionReader.Status.Unavailable ? Wheel.Offer.Maybe : Wheel.Offer.None;
 
     // The keys of the shortcut must be up, or the other program would receive them.
     private async Task<bool> KeysReleased()
@@ -325,6 +333,7 @@ internal sealed class WheelWindow : Window
             Quick.Finished -= FinishQuick;
             side.Child = null;
             Quick = null;
+            RefreshHint();
         }
     }
 
@@ -358,6 +367,7 @@ internal sealed class WheelWindow : Window
         Quick = new QuickSave(load(), selected.Text, SaveSelection) { VerticalAlignment = VerticalAlignment.Center };
         side.Child = Quick;
         Quick.Finished += FinishQuick;
+        RefreshHint();
     }
 
     internal void OpenEdit(Clip item)
@@ -367,7 +377,7 @@ internal sealed class WheelWindow : Window
         RemoveQuick();
         RemoveEdit(true);
         bool restored = replacement == null && draft?.Id == item.Id;
-        string? note = replacement != null ? Ui.T("Подставлен выделенный текст. Прежний заменится после сохранения.", "Filled with the selected text. The old text is replaced when you save.")
+        string? note = replacement != null ? QuickEdit.FilledNote
             : restored ? Ui.T("Возвращён текст, который вы не успели сохранить.", "Restored the text you had not saved.") : null;
         Edit = new QuickEdit(item, UpdateEntry, restored ? draft!.Value.Title : null, restored ? draft!.Value.Body : replacement, note, replacement != null)
         {
@@ -375,6 +385,7 @@ internal sealed class WheelWindow : Window
         };
         Edit.Finished += FinishEdit;
         side.Child = Edit;
+        RefreshHint();
         Dial.Reveal(item.Id);
         Locate();
         Edit.UpdateLayout();
@@ -389,6 +400,7 @@ internal sealed class WheelWindow : Window
         Edit.Finished -= FinishEdit;
         side.Child = null;
         Edit = null;
+        RefreshHint();
     }
 
     private void FinishEdit(QuickEdit.Choice choice)
@@ -508,8 +520,7 @@ internal sealed class WheelWindow : Window
             RemoveQuick();
             RemoveEdit(true);
             StopReplacing();
-            selection = default;
-            Dial.Selected = false;
+            Select(default);
             if (restore && active) target.Restore();
         }
         finally { hiding = false; }
@@ -619,6 +630,11 @@ internal sealed class WheelWindow : Window
         {
             Dial.Turn(key == Key.PageUp || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -1 : 1, key == Key.Tab);
             if (!Dial.Model.Inside) locked = false;
+        }
+        else if (key == Key.F1)
+        {
+            Dismiss(false);
+            HelpRequested?.Invoke();
         }
         else if (key == Key.F3 && !e.IsRepeat) CycleLayout();
         else if (key == Key.S && Keyboard.Modifiers == ModifierKeys.Control)

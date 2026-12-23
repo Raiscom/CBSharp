@@ -1,4 +1,4 @@
-Clipboard# (CB#) 0.8.5     •     Быстрая вставка для Windows x64
+Clipboard# (CB#) 0.9.0     •     Быстрая вставка для Windows x64
 
 English instructions are below. Click EN at the top of the editor.
 
@@ -23,6 +23,11 @@ Onest, Segoe UI и Mono. Изменения сохраняются сразу. �
 «Применить» сохраняет одну палитру «Своя». Выбор встроенной темы
 сохраняет вашу палитру. Повторное применение заменит её.
 «Сбросить» возвращает цвета на момент открытия окна. Esc отменяет правки.
+
+КАК ПОЛЬЗОВАТЬСЯ, С КАРТИНКАМИ
+
+Щёлкните правой кнопкой по значку CB# и выберите «Как пользоваться» или
+нажмите F1 в круге или в редакторе. Там же показаны основные клавиши.
 
 КАК ВСТАВИТЬ
 
@@ -54,6 +59,8 @@ Onest, Segoe UI и Mono. Изменения сохраняются сразу. �
 новую и нажмите Enter. По умолчанию название записи берётся из первой
 строки. Стрелками можно выбрать папку, Esc возвращает к кругу.
 Чтобы вставить запись вместо выделения, щёлкните по ней в круге.
+Чтобы заменить запись выделенным текстом, зажмите Ctrl и щёлкните по ней
+левой кнопкой, затем нажмите Enter. Об этом напоминает подсказка у круга.
 
 CB# запрашивает выделение через интерфейс доступности Windows. Если
 плюс не подсвечен, нажмите на него для повторной попытки. В некоторых
@@ -209,9 +216,12 @@ CB# сверяет активное окно и поле ввода. Если ц
 
 При запуске и раз в день CB# спрашивает у GitHub номер последней версии.
 О вас и ваших записях ничего не отправляется. GitHub видит IP-адрес, как
-при открытии любой страницы. Если есть новая версия, в меню значка CB#
-появится пункт «Обновить». После вашего согласия CB# скачает файл, сверит
-контрольную сумму и перезапустится. Папка Data не меняется.
+при открытии любой страницы. Если есть новая версия, рядом с часами
+появится окно с её номером и ссылкой на страницу выпуска. Нажмите
+«Загрузить», затем «Установить». CB# сверит контрольную сумму файла
+и перезапустится. Папка Data не меняется. Без согласия ничего не
+скачивается. Если выбрать «Позже», окно для этой версии больше не
+появится само. Пункт «Обновить» останется в меню значка CB#.
 Если обновить не удалось, продолжит работать прежняя версия.
 Проверку можно выключить или запустить вручную в настройках.
 В версиях до 0.7.0 проверки нет, их нужно обновить вручную один раз.
@@ -255,6 +265,9 @@ To launch it when you sign in, select Start with Windows in Settings and
 save. Turn it off before you uninstall CB# or move a portable copy.
 The left mouse button opens the editor. Right-click for the menu.
 The top right button in the editor switches between English and Russian.
+
+For a guide with pictures, right-click the CB# icon and select How to use,
+or press F1 in the wheel or in the editor.
 
 Place the caret in the destination field. Press your shortcut (Alt+S
 by default), release the keys and hover over a folder. Click an entry once
@@ -327,15 +340,19 @@ UPDATES
 
 At startup and once a day CB# asks GitHub for the latest version number.
 Nothing about you or your entries is sent. GitHub sees your IP address, as
-with any web page. If there is a newer version, Update appears in the menu of
-the CB# icon. After you agree, CB# downloads the file, verifies its checksum
-and restarts. The Data folder is not changed. If the update fails, the
+with any web page. If there is a newer version, a window next to the clock
+shows its number and a link to the release page. Select Download, then
+Install. CB# verifies the checksum of the file and restarts. The Data folder
+is not changed. Nothing is downloaded without your consent. If you select
+Later, the window does not open by itself again for this version. Update
+stays in the menu of the CB# icon. If the update fails, the
 previous version keeps working. Settings lets you turn the check off or run
 it at any time. Versions before 0.7.0 must be updated by hand once.
 
 EDITOR AND STORAGE
 
-F3 switches Folders, Entries and Map. F2 opens the editor. Type to search.
+F3 switches Folders, Entries and Map. F2 opens the editor. F1 opens the guide.
+Type to search.
 If nothing matches, search also tries the other keyboard layout (EN/RU).
 Use the mouse wheel to browse pages. Use Esc to return or dismiss.
 Add an entry with Ctrl+N, enter a title, folder and text, then press Ctrl+S.

@@ -14,8 +14,8 @@
 ```powershell
 dotnet run --project .\tests\CBSharp.Tests.csproj -c Release
 dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll --isolated-windows
-dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll --package .\dist\CBSharp-0.8.5-portable-win-x64\CBSharp.exe
-.\artifacts\tools\wix.exe msi validate .\dist\CBSharp-0.8.5-setup-win-x64.msi
+dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll --package .\dist\CBSharp-0.9.0-portable-win-x64\CBSharp.exe
+.\artifacts\tools\wix.exe msi validate .\dist\CBSharp-0.9.0-setup-win-x64.msi
 ```
 
 - Первый набор проверяет модель, сохранение, импорт, восстановление из копии и интерфейс WPF. Тестовые библиотеки и изображения создаются в `artifacts`.
@@ -65,9 +65,11 @@ dotnet .\tests\bin\Release\net10.0-windows\CBSharp.Tests.dll --safe-input
 CB# берёт обновления из последнего выпуска в репозитории `Raiscom/CBSharp`. Адрес задан в `src\CBSharp\Updater.cs`. Репозиторий должен быть публичным.
 
 1. Увеличь `Version` в `src\CBSharp\CBSharp.csproj` и `app.manifest`, номер в первой строке `README.txt` и запусти `.\build\Release.ps1`. С прежним номером Windows не заменит установленную версию.
-2. Создай на GitHub выпуск с тегом вида `v0.8.5`. Номер должен совпадать с версией программы.
+2. Создай на GitHub выпуск с тегом вида `v0.9.0`. Номер должен совпадать с версией программы.
 3. Приложи ZIP и оба MSI из `dist`, не меняя имён. CB# ищет файлы по ним.
 4. Опубликуй выпуск как обычный. Черновики и предварительные версии CB# пропускает.
+
+Страницы инструкции «Как пользоваться» рисует сама программа теми же элементами, что и круг. Картинки обновляются вместе с ним, отдельных файлов у них нет. Тексты лежат в `src\CBSharp\HelpWindow.xaml.cs`.
 
 Контрольную сумму SHA-256 GitHub считает сам при загрузке файла. CB# сверяет с ней скачанный файл. Если суммы или нужного файла нет, вместо установки откроется страница выпуска. Файлы не подписаны, поэтому защита обновлений держится на доступе к учётной записи GitHub. Включи для неё двухфакторную аутентификацию.
 

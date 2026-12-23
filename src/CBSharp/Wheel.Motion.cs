@@ -62,7 +62,7 @@ internal sealed partial class Wheel
 
     // Bound the cache to one library, query, DPI and visible page. None of the
     // cached groups include clocks or mutable references to the menu model.
-    private enum Part { Circle, Sector, Children, Map }
+    private enum Part { Circle, Sector, Children, Map, Hint }
     private readonly Dictionary<(Part, int, int), DrawingGroup> drawings = [];
     private DrawingGroup? circleBackground, mapBackground;
 

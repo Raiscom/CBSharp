@@ -29,6 +29,14 @@ internal sealed partial class Wheel : FrameworkElement
         get => selected;
         set { if (selected == value) return; selected = value; drawings.Clear(); InvalidateVisual(); }
     }
+    // Tells how to replace an entry. Maybe: the program does not say whether text is selected.
+    internal enum Offer { None, Selected, Maybe }
+    private Offer replacing;
+    internal Offer Replacing
+    {
+        get => replacing;
+        set { if (replacing == value) return; replacing = value; drawings.Clear(); InvalidateVisual(); }
+    }
     internal void Reveal(Guid id) { Model.Reveal(id); drawings.Clear(); InvalidateVisual(); }
     private Lettering lettering = Lettering.All[0];
     private Brush White => palette.Text;
@@ -198,6 +206,30 @@ internal sealed partial class Wheel : FrameworkElement
         main.Draw(dc, Cached(Part.Circle, Active, Hot, DrawCircle));
         if (Model.Inside)
             branch.Draw(dc, Cached(Part.Children, Active, Hot >= 10 ? Hot : None, DrawLeaves));
+        if (HintSide is int side && side != 0) dc.DrawDrawing(Cached(Part.Hint, side, 0, context => DrawHint(context, side)));
+    }
+
+    private const double HintWidth = 222, HintHeight = 43;
+    // -1: above the circle, 1: below it, because an open folder covers the top. 0: no hint.
+    internal int HintSide
+    {
+        get
+        {
+            if (IsMap || Replacing == Offer.None || Prompt != null || Query.Length > 0 || Used == 0) return 0;
+            if (!Model.Inside) return -1;
+            double covered = ChildSpan * ChildCount / 2 + 33;
+            return Delta(RootAngle(Active), 0) >= covered ? -1 : Delta(RootAngle(Active), 180) >= covered ? 1 : 0;
+        }
+    }
+
+    // Translucent, so the text behind the wheel stays visible.
+    private void DrawHint(DrawingContext dc, int side)
+    {
+        double y = Center + side * (Outer + 12 + HintHeight / 2);
+        dc.DrawRoundedRectangle(Tint(Paper, 178), Stroke(Tint(Line, 150), .8), new Rect(Center - HintWidth / 2, y - HintHeight / 2, HintWidth, HintHeight), 13, 13);
+        Label(dc, T("Ctrl + левый клик по записи", "Ctrl + left-click an entry"), Center, y - 8.5, 12.5, Tint(palette.CoreText, 235), HintWidth - 16, true);
+        Label(dc, Replacing == Offer.Selected ? T("заменит её выделенным текстом", "to replace it with the selection")
+            : T("заменит её, если текст выделен", "to replace it if text is selected"), Center, y + 9, 11.5, Tint(palette.CoreText, 200), HintWidth - 12);
     }
 
     private void DrawCircleBackground(DrawingContext dc)

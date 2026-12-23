@@ -11,7 +11,7 @@ internal sealed class UpdateState(Updater updater)
     internal Step Status { get; private set; }
     internal Release? Release { get; private set; }
     internal string? Package { get; private set; }
-    private int percent;
+    internal int Percent { get; private set; }
     internal event Action? Changed;
     internal bool Busy => Status is Step.Checking or Step.Downloading;
     internal bool Offered => Release != null;
@@ -21,7 +21,7 @@ internal sealed class UpdateState(Updater updater)
         Step.Checking => Ui.T("Проверяю…", "Checking…"),
         Step.Latest => Ui.T("Новых версий нет", "Up to date"),
         Step.Available => Ui.T($"Обновить до {Release!.Version}", $"Update to {Release!.Version}"),
-        Step.Downloading => Ui.T($"Загрузка {percent}%", $"Downloading {percent}%"),
+        Step.Downloading => Ui.T($"Загрузка {Percent}%", $"Downloading {Percent}%"),
         Step.Ready => Ui.T($"Установить {Release!.Version}", $"Install {Release!.Version}"),
         Step.Failed => Ui.T("Не удалось. Повторить", "Failed. Try again"),
         _ => Ui.T("Проверить сейчас", "Check now")
@@ -50,14 +50,14 @@ internal sealed class UpdateState(Updater updater)
     {
         if (Busy || Release == null) return false;
         if (Package != null && File.Exists(Package)) return true;
-        percent = 0;
+        Percent = 0;
         Set(Step.Downloading);
         try
         {
             var progress = new Progress<int>(value =>
             {
                 if (Status != Step.Downloading) return;
-                percent = value;
+                Percent = value;
                 Changed?.Invoke();
             });
             var release = Release;

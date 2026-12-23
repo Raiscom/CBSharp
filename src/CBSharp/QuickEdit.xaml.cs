@@ -10,6 +10,7 @@ internal partial class QuickEdit : UserControl
 {
     internal enum Choice { Saved, Cancel, Close }
     internal event Action<Choice>? Finished;
+    internal static string FilledNote => Ui.T("Подставлен выделенный текст. Прежний заменится после сохранения.", "Filled with the selected text. The old text is replaced when you save.");
     internal Clip Item { get; }
     private readonly Func<Clip, string?> save;
     private readonly bool ready;
